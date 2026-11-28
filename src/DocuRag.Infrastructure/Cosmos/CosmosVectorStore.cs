@@ -83,6 +83,47 @@ public sealed class CosmosVectorStore : IVectorStore
         await Task.WhenAll(tasks);
     }
 
+    public async Task<int> DeleteChunksFromAsync(
+        string documentId, int fromChunkIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
+        ArgumentOutOfRangeException.ThrowIfNegative(fromChunkIndex);
+
+        // Requête limitée à la partition du document (/documentId) : pas de fan-out.
+        var query = new QueryDefinition("SELECT VALUE c.id FROM c WHERE c.chunkIndex >= @from")
+            .WithParameter("@from", fromChunkIndex);
+        var partition = new PartitionKey(documentId);
+
+        var ids = new List<string>();
+        using (var iterator = _chunks.GetItemQueryIterator<string>(
+                   query, requestOptions: new QueryRequestOptions { PartitionKey = partition }))
+        {
+            while (iterator.HasMoreResults)
+            {
+                var page = await iterator.ReadNextAsync(cancellationToken);
+                ids.AddRange(page);
+            }
+        }
+
+        var deleted = await Task.WhenAll(ids.Select(id => DeleteChunkAsync(id, partition, cancellationToken)));
+        return deleted.Count(d => d);
+    }
+
+    private async Task<bool> DeleteChunkAsync(
+        string id, PartitionKey partition, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _chunks.DeleteItemAsync<DocumentChunk>(id, partition, cancellationToken: cancellationToken);
+            return true;
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Déjà supprimé (rejeu concurrent du même message) : rien à faire.
+            return false;
+        }
+    }
+
     public async Task<IReadOnlyList<VectorSearchResult>> SearchAsync(
         float[] queryVector,
         int topK,

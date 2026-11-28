@@ -24,6 +24,15 @@ public interface IVectorStore
         IReadOnlyList<DocumentChunk> chunks, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Supprime les chunks d'un document dont l'index est supérieur ou égal à
+    /// <paramref name="fromChunkIndex"/>. Sert à la ré-indexation : si la nouvelle version
+    /// d'un PDF produit moins de chunks, les anciens chunks en trop ne doivent plus remonter
+    /// dans <c>/ask</c>. Renvoie le nombre de chunks supprimés.
+    /// </summary>
+    Task<int> DeleteChunksFromAsync(
+        string documentId, int fromChunkIndex, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Recherche les <paramref name="topK"/> chunks les plus proches du vecteur de requête,
     /// avec un filtre optionnel sur le type de document.
     /// </summary>

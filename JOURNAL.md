@@ -230,3 +230,30 @@ plus une `UriFormatException`, relancée inutilement par Event Grid.
 déjà indexé dont le nom contenait des caractères encodés changera d'`id` à sa prochaine
 ingestion (l'ancien enregistrement resterait dans Cosmos) — aucun des 4 PDF actuels du corpus
 n'est concerné (noms sans espaces ni accents).
+
+## Amélioration quotidienne — 2026-11-28
+
+**Suppression des chunks obsolètes à la ré-indexation (robustesse).** Le `documentId` est
+dérivé du chemin du blob : remplacer `ohada/acte.pdf` par une version plus courte ré-écrivait
+les chunks `{id}-0` … `{id}-n` mais laissait dans Cosmos ceux d'index supérieur de l'ancienne
+version. Ces chunks orphelins restaient trouvables par la recherche vectorielle et pouvaient
+être cités par `/ask` (texte périmé), alors que `ChunkCount` annonçait le bon nombre.
+
+- `IVectorStore.DeleteChunksFromAsync(documentId, fromChunkIndex)` (Core) : supprime les chunks
+  d'un document dont `chunkIndex >= fromChunkIndex`, renvoie le nombre supprimé.
+- `CosmosVectorStore` : requête `SELECT VALUE c.id` limitée à la partition `/documentId`
+  (pas de fan-out ; `chunkIndex` est indexé par la politique `/*`), puis suppressions en
+  parallèle ; un 404 (rejeu concurrent) est ignoré.
+- `DocumentProcessor` : appel après l'écriture des nouveaux chunks et avant le passage à
+  `Indexed` (un échec de suppression fait échouer le traitement → abandon/retry, l'index
+  n'est jamais déclaré propre à tort) ; log quand des chunks obsolètes sont supprimés.
+- Test `ProcessAsync_ReindexWithFewerChunks_RemovesStaleChunks` (30 pages puis 2 pages, même
+  id) : il ne reste que `ChunkCount` chunks, d'index 0..n-1, et les chunks d'un autre document
+  sont intacts. Le faux store de test implémente la nouvelle méthode.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors) / `dotnet test`, puis sur Azure qu'un PDF
+ré-uploadé plus court ne laisse plus de chunks en trop (`SELECT COUNT(1) FROM c WHERE
+c.documentId = '<id>'` dans le conteneur `chunks` = `chunkCount` du document). Coût : une
+requête mono-partition de plus par document traité (quelques RU). Le cache sémantique de l'API
+n'est toujours pas invalidé à la ré-indexation (TTL 30 min).

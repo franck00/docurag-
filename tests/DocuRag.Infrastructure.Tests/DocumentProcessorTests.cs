@@ -81,6 +81,38 @@ public class DocumentProcessorTests
     }
 
     [Fact]
+    public async Task ProcessAsync_ReindexWithFewerChunks_RemovesStaleChunks()
+    {
+        var store = new InMemoryVectorStore();
+        // Un chunk d'un autre document ne doit jamais être touché.
+        store.Chunks["autre-doc-99"] = new DocumentChunk
+        {
+            Id = "autre-doc-99",
+            DocumentId = "autre-doc",
+            ChunkIndex = 99,
+            FileName = "autre.pdf",
+            DocumentType = "ohada",
+            Page = 1,
+            Content = "x",
+        };
+
+        // Version 1 du PDF : 30 pages ; version 2 (même chemin, même id) : 2 pages.
+        await Build(new FakeExtractor(Pages(30)), new FakeEmbeddingGenerator(), store)
+            .ProcessAsync(Message(), CancellationToken.None);
+        var chunksV1 = store.Chunks.Values.Count(c => c.DocumentId == "ohada-acte-ab12cd34");
+
+        await Build(new FakeExtractor(Pages(2)), new FakeEmbeddingGenerator(), store)
+            .ProcessAsync(Message(), CancellationToken.None);
+
+        var remaining = store.Chunks.Values.Where(c => c.DocumentId == "ohada-acte-ab12cd34").ToList();
+        var doc = store.Documents["ohada-acte-ab12cd34"];
+        Assert.True(chunksV1 > doc.ChunkCount, "la version 2 doit produire moins de chunks");
+        Assert.Equal(doc.ChunkCount, remaining.Count);
+        Assert.All(remaining, c => Assert.InRange(c.ChunkIndex, 0, doc.ChunkCount - 1));
+        Assert.True(store.Chunks.ContainsKey("autre-doc-99"));
+    }
+
+    [Fact]
     public async Task ProcessAsync_EmbedsInBatches_NeverExceeding16()
     {
         var store = new InMemoryVectorStore();

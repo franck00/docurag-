@@ -13,6 +13,8 @@ namespace DocuRag.Infrastructure.Processing;
 ///
 /// Idempotent : les chunks ont un id déterministe (<c>{documentId}-{index}</c>), donc
 /// rejouer un message ré-écrit les mêmes chunks au lieu d'en créer des doublons (J10).
+/// Une ré-indexation qui produit moins de chunks supprime les chunks d'index supérieur
+/// restés de la version précédente.
 /// En cas d'échec, le document passe à <c>Failed</c> et l'exception est propagée pour que
 /// l'appelant (worker) décide d'abandonner ou de dead-letter.
 /// </summary>
@@ -77,6 +79,18 @@ public sealed class DocumentProcessor
 
             var documentChunks = await BuildChunksAsync(message, chunks, cancellationToken);
             await _store.UpsertChunksAsync(documentChunks, cancellationToken);
+
+            // Ré-indexation d'un PDF remplacé (même chemin → même documentId) : si la nouvelle
+            // version produit moins de chunks, les anciens en trop resteraient dans Cosmos et
+            // pourraient être cités par /ask. On les supprime après l'écriture des nouveaux.
+            var staleChunks = await _store.DeleteChunksFromAsync(
+                message.DocumentId, documentChunks.Count, cancellationToken);
+            if (staleChunks > 0)
+            {
+                _logger.LogInformation(
+                    "Document {DocumentId} : {Stale} chunks obsolètes supprimés (ré-indexation).",
+                    message.DocumentId, staleChunks);
+            }
 
             record.Status = DocumentStatus.Indexed;
             record.PageCount = pages.Count;

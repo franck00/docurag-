@@ -88,6 +88,20 @@ internal sealed class InMemoryVectorStore : IVectorStore
         return Task.CompletedTask;
     }
 
+    public Task<int> DeleteChunksFromAsync(
+        string documentId, int fromChunkIndex, CancellationToken cancellationToken = default)
+    {
+        var stale = Chunks.Values
+            .Where(c => c.DocumentId == documentId && c.ChunkIndex >= fromChunkIndex)
+            .Select(c => c.Id)
+            .ToList();
+        foreach (var id in stale)
+        {
+            Chunks.TryRemove(id, out _);
+        }
+        return Task.FromResult(stale.Count);
+    }
+
     public Task<IReadOnlyList<VectorSearchResult>> SearchAsync(
         float[] queryVector, int topK, string? documentType = null, CancellationToken cancellationToken = default)
     {
