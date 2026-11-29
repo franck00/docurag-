@@ -134,6 +134,7 @@ public sealed class DocumentProcessor
             DocumentProcessingMetrics.EmbeddingDuration.Record(
                 Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds,
                 new KeyValuePair<string, object?>(DocumentProcessingMetrics.DocumentTypeTag, message.DocumentType));
+            EnsureValidEmbeddings(vectors, batch.Count, start);
 
             for (var i = 0; i < batch.Count; i++)
             {
@@ -153,6 +154,34 @@ public sealed class DocumentProcessor
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Vérifie la réponse du service d'embeddings avant écriture : un vecteur par chunk et la
+    /// dimension attendue par l'index DiskANN. Sans ce contrôle, un lot incomplet finissait en
+    /// <see cref="IndexOutOfRangeException"/> peu parlante, et une mauvaise dimension (déploiement
+    /// ou paramètre <c>Dimensions</c> erroné) n'apparaissait qu'à l'écriture ou à la recherche.
+    /// L'exception fait passer le document en <c>Failed</c> avec un message exploitable.
+    /// </summary>
+    private void EnsureValidEmbeddings(IReadOnlyList<float[]> vectors, int expectedCount, int firstChunkIndex)
+    {
+        if (vectors.Count != expectedCount)
+        {
+            throw new InvalidOperationException(
+                $"Le service d'embeddings a renvoyé {vectors.Count} vecteur(s) pour {expectedCount} chunk(s) " +
+                $"(lot commençant au chunk {firstChunkIndex}).");
+        }
+
+        for (var i = 0; i < vectors.Count; i++)
+        {
+            var length = vectors[i]?.Length ?? 0;
+            if (length != _embeddings.Dimensions)
+            {
+                throw new InvalidOperationException(
+                    $"Embedding de dimension {length} pour le chunk {firstChunkIndex + i}, " +
+                    $"{_embeddings.Dimensions} attendue.");
+            }
+        }
     }
 
     private static void RecordProcessed(DocumentMessage message, string outcome) =>

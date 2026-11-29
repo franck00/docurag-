@@ -145,6 +145,39 @@ public class DocumentProcessorTests
     }
 
     [Fact]
+    public async Task ProcessAsync_EmbeddingCountMismatch_SetsFailed_WithExplicitError()
+    {
+        var store = new InMemoryVectorStore();
+        var embeddings = new FakeEmbeddingGenerator { VectorsToDrop = 1 };
+        var processor = Build(new FakeExtractor(Pages(2)), embeddings, store);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => processor.ProcessAsync(Message(), CancellationToken.None));
+
+        Assert.Contains("vecteur(s)", ex.Message);
+        var doc = store.Documents["ohada-acte-ab12cd34"];
+        Assert.Equal(DocumentStatus.Failed, doc.Status);
+        Assert.Equal(ex.Message, doc.Error);
+        Assert.Empty(store.Chunks);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_EmbeddingDimensionMismatch_SetsFailed_AndWritesNoChunk()
+    {
+        var store = new InMemoryVectorStore();
+        var embeddings = new FakeEmbeddingGenerator(dimensions: 4) { ReturnedDimensions = 3 };
+        var processor = Build(new FakeExtractor(Pages(1)), embeddings, store);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => processor.ProcessAsync(Message(), CancellationToken.None));
+
+        Assert.Contains("dimension 3", ex.Message);
+        Assert.Contains("4 attendue", ex.Message);
+        Assert.Equal(DocumentStatus.Failed, store.Documents["ohada-acte-ab12cd34"].Status);
+        Assert.Empty(store.Chunks);
+    }
+
+    [Fact]
     public async Task ProcessAsync_Indexed_RecordsCustomMetrics()
     {
         // Type de document propre au test : isole ses mesures des autres tests (meter statique).

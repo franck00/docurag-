@@ -257,3 +257,26 @@ ré-uploadé plus court ne laisse plus de chunks en trop (`SELECT COUNT(1) FROM 
 c.documentId = '<id>'` dans le conteneur `chunks` = `chunkCount` du document). Coût : une
 requête mono-partition de plus par document traité (quelques RU). Le cache sémantique de l'API
 n'est toujours pas invalidé à la ré-indexation (TTL 30 min).
+
+## Amélioration quotidienne — 2026-11-29
+
+**Contrôle des embeddings avant écriture dans Cosmos (robustesse).** Le worker utilisait la
+réponse du service d'embeddings telle quelle : un lot incomplet finissait en
+`IndexOutOfRangeException` (erreur illisible dans `record.Error`), et un vecteur de mauvaise
+dimension (déploiement ou paramètre `EmbeddingDimensions` erroné) n'était détecté qu'à
+l'écriture Cosmos, voire pas du tout avant une recherche vectorielle dégradée. Par ailleurs
+l'ordre des vecteurs reposait sur l'ordre de la réponse et non sur le champ `index` de l'API.
+
+- `DocumentProcessor.EnsureValidEmbeddings` : après chaque lot, exige un vecteur par chunk et la
+  dimension `IEmbeddingGenerator.Dimensions` ; sinon `InvalidOperationException` explicite
+  (nombre reçu/attendu, chunk concerné) → document `Failed`, aucun chunk écrit, retry/DLQ
+  inchangés.
+- `AzureOpenAIEmbeddingGenerator` : vecteurs triés par `OpenAIEmbedding.Index` pour garantir
+  l'association vecteur ↔ chunk.
+- Tests (`DocumentProcessorTests`) : lot incomplet et dimension incorrecte (statut `Failed`,
+  message d'erreur conservé, aucun chunk). Le faux générateur accepte `VectorsToDrop` et
+  `ReturnedDimensions`.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors ; propriété `OpenAIEmbedding.Index` du package
+OpenAI tiré par `Azure.AI.OpenAI` 2.1.0) / `dotnet test`.

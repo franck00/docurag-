@@ -40,13 +40,13 @@ public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
         var options = new EmbeddingGenerationOptions { Dimensions = _dimensions };
         var response = await _client.GenerateEmbeddingsAsync(inputs, options, cancellationToken);
 
-        var vectors = new float[response.Value.Count][];
-        for (var i = 0; i < response.Value.Count; i++)
-        {
-            vectors[i] = response.Value[i].ToFloats().ToArray();
-        }
-
-        return vectors;
+        // L'API associe chaque embedding à l'index de son input : on s'appuie sur ce champ
+        // plutôt que sur l'ordre de la réponse pour ne jamais attacher un vecteur au mauvais chunk.
+        // Le nombre et la dimension des vecteurs sont contrôlés par l'appelant (DocumentProcessor).
+        return response.Value
+            .OrderBy(e => e.Index)
+            .Select(e => e.ToFloats().ToArray())
+            .ToArray();
     }
 
     public async Task<float[]> EmbedAsync(string input, CancellationToken cancellationToken = default)

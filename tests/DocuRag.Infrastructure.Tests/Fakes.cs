@@ -32,24 +32,33 @@ internal sealed class FakeEmbeddingGenerator(int dimensions = 4) : IEmbeddingGen
     public int TotalEmbedded { get; private set; }
     public int BatchCalls { get; private set; }
 
+    /// <summary>Simule une réponse incomplète : nombre de vecteurs retirés de chaque lot.</summary>
+    public int VectorsToDrop { get; init; }
+
+    /// <summary>Simule un déploiement mal configuré : dimension réelle des vecteurs renvoyés.</summary>
+    public int? ReturnedDimensions { get; init; }
+
     public Task<IReadOnlyList<float[]>> EmbedBatchAsync(
         IReadOnlyList<string> inputs, CancellationToken cancellationToken = default)
     {
         BatchCalls++;
         MaxBatchSize = Math.Max(MaxBatchSize, inputs.Count);
         TotalEmbedded += inputs.Count;
-        IReadOnlyList<float[]> vectors = inputs.Select(Vector).ToArray();
+        IReadOnlyList<float[]> vectors = inputs
+            .Take(Math.Max(0, inputs.Count - VectorsToDrop))
+            .Select(t => Vector(t, ReturnedDimensions ?? Dimensions))
+            .ToArray();
         return Task.FromResult(vectors);
     }
 
     public Task<float[]> EmbedAsync(string input, CancellationToken cancellationToken = default)
-        => Task.FromResult(Vector(input));
+        => Task.FromResult(Vector(input, Dimensions));
 
-    private float[] Vector(string text)
+    private static float[] Vector(string text, int dimensions)
     {
-        var v = new float[Dimensions];
+        var v = new float[dimensions];
         var h = (uint)text.GetHashCode();
-        for (var i = 0; i < Dimensions; i++)
+        for (var i = 0; i < dimensions; i++)
         {
             v[i] = ((h >> (i * 4)) & 0xF) / 15f;
         }
