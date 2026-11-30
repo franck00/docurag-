@@ -43,11 +43,13 @@ public static class TextChunker
     /// segment. Les paragraphes trop longs sont subdivisés en phrases, puis en mots,
     /// pour qu'aucun segment ne dépasse à lui seul la cible.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Options incohérentes (voir <see cref="ChunkingOptions.Validate"/>).</exception>
     public static IReadOnlyList<Chunk> Chunk(
         IReadOnlyList<PageText> pages, ChunkingOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(pages);
         options ??= ChunkingOptions.Default;
+        options.Validate();
 
         var segments = BuildSegments(pages, options.TargetTokens);
         if (segments.Count == 0)

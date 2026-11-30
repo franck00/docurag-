@@ -84,4 +84,30 @@ public class TextChunkerTests
         Assert.Equal(0, TextChunker.EstimateTokens(""));
         Assert.Equal(0, TextChunker.EstimateTokens("   "));
     }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-10, 0)]
+    [InlineData(800, -1)]
+    [InlineData(800, 800)]
+    [InlineData(100, 150)]
+    public void Chunk_InvalidOptions_Throws(int targetTokens, int overlapTokens)
+    {
+        var pages = new[] { new PageText(1, "Un paragraphe quelconque.") };
+        var options = new ChunkingOptions { TargetTokens = targetTokens, OverlapTokens = overlapTokens };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => TextChunker.Chunk(pages, options));
+    }
+
+    [Theory]
+    [InlineData(800, 100)]
+    [InlineData(50, 0)]
+    [InlineData(2, 1)]
+    public void ChunkingOptions_Validate_AcceptsCoherentValues(int targetTokens, int overlapTokens)
+    {
+        var options = new ChunkingOptions { TargetTokens = targetTokens, OverlapTokens = overlapTokens };
+
+        options.Validate(); // ne lève pas
+        ChunkingOptions.Default.Validate();
+    }
 }

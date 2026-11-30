@@ -280,3 +280,21 @@ l'ordre des vecteurs reposait sur l'ordre de la réponse et non sur le champ `in
 **Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
 À vérifier : `dotnet build` (warnings-as-errors ; propriété `OpenAIEmbedding.Index` du package
 OpenAI tiré par `Azure.AI.OpenAI` 2.1.0) / `dotnet test`.
+
+## Amélioration quotidienne — 2026-11-30
+
+**Validation des options de découpage (robustesse / coûts).** `TextChunker.Chunk` acceptait
+n'importe quel `ChunkingOptions` : une cible `TargetTokens <= 0` ou un chevauchement supérieur
+ou égal à la cible ne levaient aucune erreur mais faisaient dégénérer le découpage (segments
+réduits au mot, amorce de chevauchement qui remplit déjà le chunk) — soit un nombre de chunks,
+et donc d'appels d'embeddings facturés, sans rapport avec le document.
+
+- `ChunkingOptions.Validate()` (Core) : exige `TargetTokens > 0`, `OverlapTokens >= 0` et
+  `OverlapTokens < TargetTokens` ; sinon `ArgumentOutOfRangeException` explicite.
+- `TextChunker.Chunk` valide les options avant tout traitement (les valeurs par défaut 800/100
+  restent valides, comportement inchangé pour le worker).
+- Tests (`TextChunkerTests`) : 5 cas invalides (cible nulle/négative, chevauchement négatif,
+  égal ou supérieur à la cible) et 3 cas valides + `ChunkingOptions.Default`.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors) / `dotnet test`.
