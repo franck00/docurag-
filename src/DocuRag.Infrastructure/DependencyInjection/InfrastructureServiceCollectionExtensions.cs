@@ -1,3 +1,4 @@
+using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Text.Json;
 using Azure.AI.OpenAI;
@@ -16,14 +17,18 @@ using DocuRag.Infrastructure.Storage;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using OpenAI;
 
 namespace DocuRag.Infrastructure.DependencyInjection;
 
 /// <summary>
 /// Composition des services d'infrastructure. Chaque hôte (Ingestion, Worker, API)
 /// n'ajoute que ce dont il a besoin. Auth unifiée par <see cref="DefaultAzureCredential"/> :
-/// aucune connection string nulle part (J11).
+/// aucune connection string sur Azure (J11). Seule exception : la stack Docker locale
+/// (docker-compose.yml), qui vise des émulateurs gratuits (Azurite, Service Bus, Cosmos)
+/// et Ollama avec leurs clés de développement publiques.
 /// </summary>
 public static class InfrastructureServiceCollectionExtensions
 {
@@ -50,13 +55,36 @@ public static class InfrastructureServiceCollectionExtensions
             var credential = sp.GetRequiredService<TokenCredential>();
             var clientOptions = new CosmosClientOptions
             {
-                AllowBulkExecution = true,
+                AllowBulkExecution = !options.Emulator, // bulk non supporté par l'émulateur
                 UseSystemTextJsonSerializerWithOptions = CosmosJson,
             };
-            return new CosmosClient(options.Endpoint, credential, clientOptions);
+
+            if (options.Emulator)
+            {
+                // L'émulateur n'expose que le mode gateway, avec un certificat auto-signé.
+                clientOptions.ConnectionMode = ConnectionMode.Gateway;
+                clientOptions.LimitToEndpoint = true;
+                clientOptions.HttpClientFactory = () => new HttpClient(new HttpClientHandler
+                {
+                    ServerCertificateCustomValidationCallback =
+                        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+                });
+            }
+
+            return string.IsNullOrWhiteSpace(options.Key)
+                ? new CosmosClient(options.Endpoint, credential, clientOptions)
+                : new CosmosClient(options.Endpoint, options.Key, clientOptions);
         });
 
         services.AddSingleton<IVectorStore, CosmosVectorStore>();
+
+        // Stack locale : la base et les conteneurs sont créés au démarrage (rôle du Bicep).
+        if (configuration.GetSection(CosmosOptions.SectionName).GetValue<bool>(nameof(CosmosOptions.Emulator))
+            && !services.Any(d => d.ImplementationType == typeof(CosmosEmulatorBootstrapper)))
+        {
+            services.AddHostedService<CosmosEmulatorBootstrapper>();
+        }
+
         return services;
     }
 
@@ -88,11 +116,19 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddCredential();
         services.AddOptions<ServiceBusOptions>()
             .Bind(configuration.GetSection(ServiceBusOptions.SectionName))
-            .ValidateDataAnnotations();
+            .ValidateDataAnnotations()
+            .Validate(
+                o => !string.IsNullOrWhiteSpace(o.Namespace) || !string.IsNullOrWhiteSpace(o.ConnectionString),
+                "ServiceBus:Namespace (Azure) ou ServiceBus:ConnectionString (émulateur) est requis.");
 
         services.AddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptions<ServiceBusOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.ConnectionString))
+            {
+                return new ServiceBusClient(options.ConnectionString);
+            }
+
             var credential = sp.GetRequiredService<TokenCredential>();
             return new ServiceBusClient(options.Namespace, credential);
         });
@@ -104,11 +140,19 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddCredential();
         services.AddOptions<StorageOptions>()
             .Bind(configuration.GetSection(StorageOptions.SectionName))
-            .ValidateDataAnnotations();
+            .ValidateDataAnnotations()
+            .Validate(
+                o => !string.IsNullOrWhiteSpace(o.BlobEndpoint) || !string.IsNullOrWhiteSpace(o.ConnectionString),
+                "Storage:BlobEndpoint (Azure) ou Storage:ConnectionString (Azurite) est requis.");
 
         services.AddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.ConnectionString))
+            {
+                return new BlobServiceClient(options.ConnectionString);
+            }
+
             var credential = sp.GetRequiredService<TokenCredential>();
             return new BlobServiceClient(new Uri(options.BlobEndpoint), credential);
         });
@@ -125,9 +169,25 @@ public static class InfrastructureServiceCollectionExtensions
             .Bind(configuration.GetSection(AzureOpenAIOptions.SectionName))
             .ValidateDataAnnotations();
 
-        services.AddSingleton(sp =>
+        services.AddSingleton<OpenAIClient>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AzureOpenAIOptions>>().Value;
+
+            if (options.Provider == AiProvider.OpenAICompatible)
+            {
+                // Stack locale : Ollama (API compatible OpenAI). Modèles sur CPU → réponses
+                // lentes, d'où un timeout réseau plus large que les 100 s par défaut.
+                var compatibleOptions = new OpenAIClientOptions
+                {
+                    Endpoint = new Uri(options.Endpoint),
+                    RetryPolicy = new ClientRetryPolicy(maxRetries: 2),
+                    NetworkTimeout = TimeSpan.FromMinutes(5),
+                };
+                return new OpenAIClient(
+                    new ApiKeyCredential(string.IsNullOrWhiteSpace(options.ApiKey) ? "local" : options.ApiKey),
+                    compatibleOptions);
+            }
+
             var credential = sp.GetRequiredService<TokenCredential>();
             // Retry exponentiel sur les 429 (throttling) et erreurs transitoires (J10).
             var clientOptions = new AzureOpenAIClientOptions

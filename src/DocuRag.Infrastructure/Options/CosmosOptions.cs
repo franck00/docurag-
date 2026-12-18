@@ -20,4 +20,30 @@ public sealed class CosmosOptions
 
     /// <summary>Conteneur de baux pour le change feed processor (J13).</summary>
     public string LeasesContainer { get; set; } = "leases";
+
+    /// <summary>
+    /// Clé du compte. Vide en production (managed identity) ; renseignée uniquement pour
+    /// l'émulateur Cosmos de la stack Docker locale (clé publique bien connue).
+    /// </summary>
+    public string? Key { get; set; }
+
+    /// <summary>
+    /// Mode émulateur (stack Docker locale, docker-compose.yml) : connexion en mode gateway,
+    /// sans bulk (non supporté par l'émulateur), certificat auto-signé accepté, et création
+    /// de la base et des conteneurs au démarrage (rôle du Bicep sur Azure).
+    /// Ne jamais activer contre un vrai compte Azure.
+    /// </summary>
+    public bool Emulator { get; set; }
+
+    /// <summary>
+    /// Dimension de la politique vectorielle du conteneur <c>chunks</c> créée en mode
+    /// émulateur. Doit valoir <c>AzureOpenAI:EmbeddingDimensions</c>.
+    /// </summary>
+    public int VectorDimensions { get; set; } = 1536;
+
+    /// <summary>
+    /// Active le change feed processor de statistiques du worker (J13). Désactivable si
+    /// l'émulateur local ne supporte pas les baux.
+    /// </summary>
+    public bool ChangeFeedEnabled { get; set; } = true;
 }

@@ -298,3 +298,34 @@ et donc d'appels d'embeddings facturés, sans rapport avec le document.
 
 **Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
 À vérifier : `dotnet build` (warnings-as-errors) / `dotnet test`.
+
+## Stack Docker locale à 0 € — 2026-12-18
+
+**Objectif** : faire tourner tout le pipeline sur une machine de dev, sans compte ni coût Azure,
+avec le même code que la cible Azure (seule la configuration change).
+
+- `docker-compose.yml` : Azurite, émulateur Cosmos vNext (HTTPS, DiskANN), émulateur Service Bus
+  + SQL Server Linux, Ollama (`bge-m3` 1024 dims, `qwen2.5:3b`), Function d'ingestion, worker, API.
+  `.env.example` (mot de passe SQL local, modèles), `docker/servicebus-config.json` (queue
+  `doc-processing`, `maxDeliveryCount` 5, lock 5 min comme le Bicep).
+- `src/DocuRag.Ingestion/Dockerfile` : image `azure-functions/dotnet-isolated:4-dotnet-isolated10.0`.
+  Event Grid n'ayant pas d'émulateur, `scripts/local-ingest.sh` uploade dans Azurite puis poste un
+  CloudEvent `BlobCreated` sur le webhook Event Grid de la Function (clé maître locale).
+- Infrastructure : options facultatives, vides sur Azure → comportement Azure inchangé.
+  `Cosmos:Key` / `Cosmos:Emulator` (gateway, sans bulk, certificat auto-signé accepté, création
+  base + conteneurs au démarrage via `CosmosEmulatorBootstrapper`, miroir du Bicep),
+  `ServiceBus:ConnectionString`, `Storage:ConnectionString`, `AzureOpenAI:Provider`
+  (`OpenAICompatible` → `OpenAIClient` sur Ollama, paramètre `dimensions` non envoyé),
+  `Cosmos:ChangeFeedEnabled` (désactivation du change feed si l'émulateur coince).
+- Core : `DocumentIdentity.SplitBlobUrl` gère les URL path-style d'Azurite
+  (`/devstoreaccount1/{conteneur}/…`) ; le téléchargeur du worker l'utilise → même `documentId`
+  en local et sur Azure.
+- Tests : `SplitBlobUrl` (Azure / Azurite / conteneur seul, identité identique),
+  `CosmosEmulatorBootstrapper.BuildChunksContainer` aligné sur le Bicep.
+
+**Non vérifié** (pas de SDK .NET, de NuGet ni d'accès aux registres d'images dans
+l'environnement de travail) : ni `dotnet build`/`dotnet test`, ni `docker compose up`. Seule la
+syntaxe du compose (`docker compose config`) et du script (`bash -n`) a été contrôlée.
+Points à surveiller au premier lancement : désérialisation des embeddings Ollama par le SDK
+OpenAI .NET, requêtes `ORDER BY` / `VectorDistance` et change feed processor sur l'émulateur
+Cosmos vNext, appel du webhook Event Grid avec la clé maître dans le conteneur Functions.

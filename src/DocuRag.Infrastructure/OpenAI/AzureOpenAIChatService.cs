@@ -1,4 +1,4 @@
-using Azure.AI.OpenAI;
+using OpenAI;
 using DocuRag.Core.Contracts;
 using DocuRag.Infrastructure.Options;
 using Microsoft.Extensions.Options;
@@ -6,12 +6,15 @@ using OpenAI.Chat;
 
 namespace DocuRag.Infrastructure.OpenAI;
 
-/// <summary>Génère la réponse finale via Azure OpenAI (<c>gpt-4o-mini</c>).</summary>
+/// <summary>
+/// Génère la réponse finale via Azure OpenAI (<c>gpt-4o-mini</c>), ou via une API compatible
+/// OpenAI (Ollama) dans la stack Docker locale.
+/// </summary>
 public sealed class AzureOpenAIChatService : IChatCompletionService
 {
     private readonly ChatClient _client;
 
-    public AzureOpenAIChatService(AzureOpenAIClient client, IOptions<AzureOpenAIOptions> options)
+    public AzureOpenAIChatService(OpenAIClient client, IOptions<AzureOpenAIOptions> options)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client.GetChatClient(options.Value.ChatDeployment);

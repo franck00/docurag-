@@ -75,8 +75,49 @@ dotnet build DocuRag.slnx
 dotnet test DocuRag.slnx
 ```
 
-Le pipeline complet s'exécute **contre des ressources Azure réelles** (Cosmos, Service Bus,
-Azure OpenAI, Storage). Pour le faire tourner, déploie d'abord l'infra puis renseigne les
+### Pipeline complet avec Docker — 0 €, sans compte Azure
+
+`docker-compose.yml` fait tourner tout le pipeline sur ta machine, avec le **même code** que sur
+Azure : seule la configuration change (variables d'environnement).
+
+| Azure | Local (Docker) |
+|---|---|
+| Blob Storage | Azurite |
+| Event Grid (`BlobCreated`) | `scripts/local-ingest.sh` appelle le webhook Event Grid de la Function |
+| Function d'ingestion | même Function, image `azure-functions/dotnet-isolated` |
+| Service Bus (+ DLQ) | émulateur Service Bus (+ SQL Server Linux) |
+| Cosmos DB vectoriel (DiskANN) | émulateur Cosmos vNext (DiskANN supporté) |
+| Azure OpenAI (`text-embedding-3-small`, `gpt-4o-mini`) | Ollama (`bge-m3`, `qwen2.5:3b`) via son API compatible OpenAI |
+| Worker / API Container Apps | mêmes images (`Dockerfile`, `src/DocuRag.Api/Dockerfile`) |
+
+```bash
+cp .env.example .env                 # mot de passe SQL local + choix des modèles
+docker compose up -d --build         # 1er lancement : ~4 Go de modèles Ollama à télécharger
+./scripts/local-ingest.sh            # corpus/**/*.pdf → Azurite → Function → Service Bus → worker
+docker compose logs -f worker        # suivi de l'indexation
+
+curl -s localhost:8080/documents
+curl -s localhost:8080/ask -H 'Content-Type: application/json' \
+  -d '{"question":"Quel est le capital minimum d'"'"'une SARL ?"}'
+curl -s localhost:8080/dead-letters
+```
+
+- Prévoir **~8 Go de RAM** libres pour Docker (émulateurs Cosmos + SQL Server + modèle de chat).
+  Les modèles tournent sur CPU : une réponse `/ask` prend plusieurs secondes, et la qualité des
+  réponses est inférieure à `gpt-4o-mini` — l'objectif est de valider le pipeline, pas le modèle.
+- Data Explorer de l'émulateur Cosmos : <http://localhost:1234>. Ses données ne sont pas
+  persistées : après un redémarrage du conteneur `cosmos`, relancer `local-ingest.sh`.
+- Sans `az` installé, le script utilise l'image `azure-cli` (réseau `docurag_default`).
+- Si le change feed des statistiques (J13) pose problème avec l'émulateur, ajouter
+  `Cosmos__ChangeFeedEnabled: "false"` à l'environnement du worker.
+- Les clés présentes dans `docker-compose.yml` sont les clés de développement **publiques**
+  des émulateurs. Sur Azure rien ne change : managed identity partout, aucune clé.
+- Pas de KEDA ni d'Application Insights en local : le scale-to-zero (J9) et les requêtes KQL
+  (J12) se valident sur Azure.
+
+### Contre Azure
+
+Pour viser des ressources Azure réelles, déploie d'abord l'infra puis renseigne les
 endpoints dans `appsettings.Development.json` (ou via variables d'environnement). L'auth
 locale passe par `az login` (DefaultAzureCredential).
 
