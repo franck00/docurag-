@@ -29,7 +29,8 @@ Les textes réglementaires publics (codes des douanes, actes uniformes OHADA, no
                                    → gpt-4o-mini → réponse + sources
 ```
 
-Schéma détaillé et trace distribuée : [docs/architecture.md](docs/architecture.md).
+Documentation technique complète (architecture, flux, modèle de données, infrastructure,
+RBAC, ADR, exploitation) : **[docs/](docs/README.md)**.
 
 ## Stack
 
@@ -55,10 +56,10 @@ docurag/
 │  ├─ DocuRag.Ingestion/       # Azure Function (trigger Event Grid)
 │  ├─ DocuRag.Worker/          # worker conteneurisé (Service Bus + change feed)
 │  └─ DocuRag.Api/             # API minimale /ask, /documents, /dead-letters
-├─ tests/DocuRag.Core.Tests/   # tests xUnit (chunking, identité)
+├─ tests/                     # tests xUnit (Core, Infrastructure, Api)
 ├─ infra/                      # Bicep (main.bicep + resources.bicep)
-├─ scripts/                    # upload du corpus, test de charge
-├─ docs/                       # architecture (Mermaid), requêtes KQL
+├─ scripts/                    # upload du corpus, ingestion locale, test de charge
+├─ docs/                       # documentation technique (Mermaid), ADR, KQL
 └─ corpus/                     # PDF publics (non versionnés)
 ```
 

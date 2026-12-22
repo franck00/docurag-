@@ -329,3 +329,18 @@ syntaxe du compose (`docker compose config`) et du script (`bash -n`) a été co
 Points à surveiller au premier lancement : désérialisation des embeddings Ollama par le SDK
 OpenAI .NET, requêtes `ORDER BY` / `VectorDistance` et change feed processor sur l'émulateur
 Cosmos vNext, appel du webhook Event Grid avec la clé maître dans le conteneur Functions.
+
+## Documentation technique — 2026-12-22
+
+Dossier `docs/` restructuré pour servir de dossier technique (candidatures, revue) :
+`README.md` (index + compétences démontrées), `architecture.md` (réécrit : contexte, conteneurs,
+composants, séquences d'ingestion et de `/ask`, cycle de vie, modèle de données, résilience,
+sécurité, observabilité, scalabilité), `infrastructure.md` (ressources, RBAC, configuration,
+CI/CD, coûts), `decisions.md` (12 ADR), `local-docker.md`, `exploitation.md`. 12 schémas
+Mermaid, tous rendus sans erreur avec `mmdc`.
+
+**Écart trouvé en documentant** : l'abonnement Event Grid `pdf-to-queue` du Bicep livre
+l'événement directement dans la queue Service Bus, sans passer par la Function d'ingestion ;
+le worker attend un `DocumentMessage` → sur Azure les documents finiraient en DLQ. Documenté
+dans `architecture.md` § 12, correction à faire (abonnement vers la Function, créé après
+le déploiement du code).
