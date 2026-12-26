@@ -47,7 +47,8 @@ les mêmes chunks au lieu d'en créer des doublons.
 
 ## Résilience
 
-- Message illisible → dead-letter immédiat.
+- Message illisible ou invalide (champ nul/vide, `blobUrl` non http(s)) → dead-letter
+  immédiat (motifs `DeserializationError`, `EmptyPayload`, `InvalidPayload`).
 - Échec de traitement → abandon, rejeu jusqu'à `maxDeliveryCount` (5), puis dead-letter
   automatique par le broker.
 - Appels Azure OpenAI : retry exponentiel sur 429 (politique du client).

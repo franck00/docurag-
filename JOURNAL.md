@@ -298,3 +298,28 @@ et donc d'appels d'embeddings facturés, sans rapport avec le document.
 
 **Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
 À vérifier : `dotnet build` (warnings-as-errors) / `dotnet test`.
+
+## Amélioration quotidienne — 2026-12-26
+
+**Validation des messages Service Bus côté worker (robustesse / J10).** `DocumentMessage`
+déclare ses champs `required`, mais System.Text.Json n'exige que leur présence : un message
+`{"documentId": null, ...}` ou avec un `blobUrl` vide se désérialisait sans erreur, puis
+échouait à chaque livraison (abandon → rejeu × `maxDeliveryCount`) avant d'arriver en DLQ
+avec un motif générique — tentatives et appels Cosmos/Blob gaspillés.
+
+- `DocumentMessageValidator` (Core, `Messaging/`) : exige `documentId`, `fileName`,
+  `documentType` non vides et un `blobUrl` http(s) absolu ; renvoie la liste des erreurs, sur
+  le modèle d'`AskRequestValidator`.
+- `Worker.OnMessageAsync` : après la désérialisation, un message invalide est dead-letteré
+  immédiatement avec le motif `InvalidPayload` et la liste des erreurs en description (visible
+  via `GET /dead-letters`), et journalisé. Aucun changement pour un message valide.
+- Tests (`DocumentMessageValidatorTests`) : message valide, `null`, champs nuls/vides/blancs
+  (une erreur par champ), 3 `blobUrl` invalides (relatif, `ftp://`, texte), et un test qui
+  montre qu'un JSON avec `null` passe bien la désérialisation mais est rejeté.
+- `docs/architecture.md` : liste des motifs de dead-letter immédiat mise à jour.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors, analyseurs xUnit sur `InlineData(null)`) /
+`dotnet test`. Le chemin worker (dead-letter `InvalidPayload`) n'est pas couvert par un test
+automatisé (`ProcessMessageEventArgs` difficile à simuler) : à contrôler en envoyant un message
+invalide sur la queue d'un environnement déployé.
