@@ -12,7 +12,8 @@ namespace DocuRag.Worker;
 /// <summary>
 /// Consomme la queue <c>doc-processing</c> avec un <see cref="ServiceBusProcessor"/>.
 /// - Complete / DeadLetter explicites (J4).
-/// - Message non désérialisable → dead-letter immédiat (poison).
+/// - Message non désérialisable ou invalide (champ vide, URL incorrecte) → dead-letter
+///   immédiat (poison).
 /// - Échec de traitement → Abandon : rejoué jusqu'à <c>maxDeliveryCount</c>, puis le broker
 ///   le dead-letter automatiquement (J10).
 /// - Restaure le <c>traceparent</c> transporté par le message pour relier la trace distribuée (J12).
@@ -89,6 +90,20 @@ public sealed class Worker : BackgroundService
         {
             await args.DeadLetterMessageAsync(
                 message, "EmptyPayload", "Corps du message vide.", args.CancellationToken);
+            return;
+        }
+
+        // Champs présents mais nuls/vides ou URL invalide : échec certain à chaque livraison,
+        // dead-letter immédiat plutôt que d'épuiser maxDeliveryCount.
+        var errors = DocumentMessageValidator.Validate(payload);
+        if (errors.Count > 0)
+        {
+            _logger.LogError(
+                "Message invalide {MessageId}, dead-letter : {Errors}",
+                message.MessageId, string.Join(" ", errors));
+            await args.DeadLetterMessageAsync(
+                message, DocumentMessageValidator.DeadLetterReason,
+                string.Join(" ", errors), args.CancellationToken);
             return;
         }
 

@@ -122,7 +122,7 @@ flowchart BT
 
 | Projet | Contenu principal |
 |---|---|
-| **Core** | `DocumentRecord`, `DocumentChunk`, `DocumentStatus`, `DocumentMessage`, `AskRequest/Response` ; contrats `IVectorStore`, `IEmbeddingGenerator`, `IChatCompletionService`, `IDocumentQueue`, `IDocumentDownloader`, `IPdfTextExtractor`, `ISemanticCache`, `IDeadLetterInspector` ; `TextChunker` ; `DocumentIdentity` ; `AskRequestValidator` |
+| **Core** | `DocumentRecord`, `DocumentChunk`, `DocumentStatus`, `DocumentMessage`, `AskRequest/Response` ; contrats `IVectorStore`, `IEmbeddingGenerator`, `IChatCompletionService`, `IDocumentQueue`, `IDocumentDownloader`, `IPdfTextExtractor`, `ISemanticCache`, `IDeadLetterInspector` ; `TextChunker` ; `DocumentIdentity` ; `AskRequestValidator`, `DocumentMessageValidator` |
 | **Infrastructure** | `CosmosVectorStore`, `ServiceBusDocumentQueue`, `ServiceBusDeadLetterInspector`, `TraceContextPropagation`, `BlobDocumentDownloader`, `PdfTextExtractor` (PdfPig), `AzureOpenAIEmbeddingGenerator`, `AzureOpenAIChatService`, `DocumentProcessor`, `RagService`, `InMemorySemanticCache`, `DocumentProcessingMetrics`, extensions DI (`AddDocumentProcessing`, `AddRag`…) |
 | **Ingestion** | `IngestBlobFunction` (trigger Event Grid) |
 | **Worker** | `Worker` (ServiceBusProcessor), `StatsChangeFeedService` (change feed processor) |
@@ -287,6 +287,7 @@ Message Service Bus (`DocumentMessage`, JSON) : `documentId`, `blobUrl`, `fileNa
 | Situation | Comportement |
 |---|---|
 | Message non désérialisable / vide | dead-letter immédiat (`DeserializationError`, `EmptyPayload`) |
+| Message aux champs nuls/vides ou `blobUrl` non http(s) | dead-letter immédiat (`InvalidPayload`, liste des erreurs en description) |
 | Erreur pendant le traitement | document `Failed` avec le message d'erreur, message **abandonné** → nouvelle livraison |
 | 5ᵉ échec (`maxDeliveryCount`) | dead-letter automatique par le broker |
 | 429 / erreur transitoire Azure OpenAI | retry exponentiel du client (5 tentatives) |
