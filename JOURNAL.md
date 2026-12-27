@@ -323,3 +323,29 @@ avec un motif générique — tentatives et appels Cosmos/Blob gaspillés.
 `dotnet test`. Le chemin worker (dead-letter `InvalidPayload`) n'est pas couvert par un test
 automatisé (`ProcessMessageEventArgs` difficile à simuler) : à contrôler en envoyant un message
 invalide sur la queue d'un environnement déployé.
+
+## Amélioration quotidienne — 2026-12-27
+
+**Tests HTTP de `/ask` et `/dead-letters` (tests).** Les règles de validation étaient testées
+au niveau des classes (`AskRequestValidator`), mais rien ne prouvait que l'API les applique
+bien *avant* d'appeler Azure : le projet `DocuRag.Api.Tests` ne contenait que le smoke test
+`/health`. Une régression dans `Program.cs` (validation déplacée après `rag.AskAsync`, borne
+`max` oubliée) serait passée inaperçue.
+
+- `EndpointValidationTests` (`DocuRag.Api.Tests`) : l'API réelle tourne via
+  `WebApplicationFactory`, seuls `IEmbeddingGenerator`, `IVectorStore`,
+  `IChatCompletionService` et `IDeadLetterInspector` sont remplacés (`ConfigureTestServices`)
+  par des faux qui comptent leurs appels.
+- `/ask` : 5 requêtes invalides (question vide, blanche, trop longue, `topK` négatif ou > 20)
+  → 400 avec `error` + `errors`, et **zéro** appel embedding / Cosmos / chat ; une requête
+  valide → 200 avec la réponse et la citation (fichier, page), `topK` transmis tel quel.
+- `/dead-letters` : `max` = 0, -5, 101 → 400 sans peek ; sans `max` → peek de 20 ; `max=100`
+  transmis.
+- Aucun changement du code de production.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet test tests/DocuRag.Api.Tests` (warnings-as-errors, analyseurs xUnit ;
+`ConfigureTestServices` vient de `Microsoft.AspNetCore.TestHost`, tiré par
+`Microsoft.AspNetCore.Mvc.Testing`). Cas volontairement non couvert : corps JSON sans champ
+`question` (rejeté par le binding avant la validation ; le code de statut renvoyé en
+environnement Development reste à confirmer).
