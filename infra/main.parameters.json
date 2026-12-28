@@ -13,6 +13,9 @@
     },
     "semanticCacheEnabled": {
       "value": "${SEMANTIC_CACHE_ENABLED=false}"
+    },
+    "ingestionSubscriptionEnabled": {
+      "value": "${INGESTION_SUBSCRIPTION_ENABLED=false}"
     }
   }
 }

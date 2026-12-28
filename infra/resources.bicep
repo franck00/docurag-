@@ -16,6 +16,9 @@ param principalId string = ''
 @description('Active le cache sémantique de /ask (J13) : alimente SemanticCache__Enabled de l\'API.')
 param semanticCacheEnabled bool = false
 
+@description('Crée l\'abonnement Event Grid BlobCreated → Function IngestBlob. Event Grid valide l\'existence de la fonction : à activer seulement après le premier `azd deploy`.')
+param ingestionSubscriptionEnabled bool = false
+
 // Jeton court et déterministe pour nommer les ressources de façon unique.
 var resourceToken = toLower(uniqueString(subscription().id, resourceGroup().id, environmentName))
 var prefix = 'dr'
@@ -616,46 +619,33 @@ resource funcStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
 }
 
 // ============================================================================
-//  Event Grid : BlobCreated (.pdf) → queue Service Bus
+//  Event Grid : BlobCreated (.pdf) → Function IngestBlob → queue Service Bus
 // ============================================================================
+// Le worker attend un DocumentMessage (et l'enregistrement Pending dans Cosmos) : c'est
+// la Function qui les produit. Livrer l'événement directement dans la queue ferait
+// arriver un CloudEvent brut, rejeté en DLQ (DeserializationError).
 resource systemTopic 'Microsoft.EventGrid/systemTopics@2024-06-01-preview' = {
   name: '${prefix}-egt-${resourceToken}'
   location: location
   tags: tags
-  identity: {
-    type: 'SystemAssigned'
-  }
   properties: {
     source: storage.id
     topicType: 'Microsoft.Storage.StorageAccounts'
   }
 }
 
-// La livraison vers la queue utilise l'identité système du system topic.
-resource systemTopicSbRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(serviceBus.id, systemTopic.id, roleIds.serviceBusDataSender)
-  scope: serviceBus
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleIds.serviceBusDataSender)
-    principalId: systemTopic.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
-resource eventSubscription 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2024-06-01-preview' = {
+// Conditionnel : la création échoue si la fonction IngestBlob n'est pas encore déployée.
+// Procédure : `azd up`, puis `azd env set INGESTION_SUBSCRIPTION_ENABLED true` et `azd provision`.
+resource eventSubscription 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2024-06-01-preview' = if (ingestionSubscriptionEnabled) {
   parent: systemTopic
-  name: 'pdf-to-queue'
-  dependsOn: [ systemTopicSbRole ]
+  name: 'pdf-to-ingestion'
   properties: {
-    deliveryWithResourceIdentity: {
-      identity: {
-        type: 'SystemAssigned'
-      }
-      destination: {
-        endpointType: 'ServiceBusQueue'
-        properties: {
-          resourceId: queue.id
-        }
+    destination: {
+      endpointType: 'AzureFunction'
+      properties: {
+        resourceId: '${functionApp.id}/functions/IngestBlob'
+        maxEventsPerBatch: 1
+        preferredBatchSizeInKilobytes: 64
       }
     }
     filter: {
@@ -664,6 +654,10 @@ resource eventSubscription 'Microsoft.EventGrid/systemTopics/eventSubscriptions@
       subjectEndsWith: '.pdf'
     }
     eventDeliverySchema: 'CloudEventSchemaV1_0'
+    retryPolicy: {
+      maxDeliveryAttempts: 10
+      eventTimeToLiveInMinutes: 1440
+    }
   }
 }
 
@@ -676,3 +670,4 @@ output AZURE_OPENAI_ENDPOINT string = openai.properties.endpoint
 output AZURE_COSMOS_ENDPOINT string = cosmos.properties.documentEndpoint
 output AZURE_SERVICEBUS_NAMESPACE string = '${serviceBus.name}.servicebus.windows.net'
 output AZURE_STORAGE_BLOB_ENDPOINT string = storage.properties.primaryEndpoints.blob
+output INGESTION_SUBSCRIPTION_ENABLED bool = ingestionSubscriptionEnabled

@@ -59,8 +59,10 @@ flowchart TB
     CAE --> LAW
 ```
 
-> Voir l'[écart connu](architecture.md#12-écarts-connus) : l'abonnement Event Grid vise
-> aujourd'hui la queue au lieu de la Function d'ingestion.
+> L'abonnement Event Grid `pdf-to-ingestion` vise la Function `IngestBlob` (paramètre
+> `ingestionSubscriptionEnabled`, désactivé par défaut) : Event Grid refuse un abonnement vers
+> une fonction pas encore déployée, il s'active donc après le premier `azd up` (voir
+> [Déployer sur Azure](../README.md#déployer-sur-azure)).
 
 ## Ressources
 
@@ -68,7 +70,7 @@ flowchart TB
 |---|---|---|
 | Identité managée | user-assigned | partagée par la Function, le worker et l'API |
 | Storage Account | Standard LRS | conteneurs `documents` (PDF) et `app-package` (code de la Function) ; accès public blob désactivé ; TLS 1.2 min. ; clé partagée laissée active (exigée par le runtime Functions) |
-| Event Grid | system topic | filtre `BlobCreated`, sujet `/containers/documents/`, suffixe `.pdf`, schéma CloudEvents 1.0 |
+| Event Grid | system topic | abonnement `pdf-to-ingestion` → Function `IngestBlob` (si `ingestionSubscriptionEnabled`) ; filtre `BlobCreated`, sujet `/containers/documents/`, suffixe `.pdf`, schéma CloudEvents 1.0, 10 tentatives sur 24 h |
 | Service Bus | Standard | queue `doc-processing`, `lockDuration` 5 min, `maxDeliveryCount` 5, DLQ |
 | Cosmos DB NoSQL | **serverless** | capacité `EnableNoSQLVectorSearch`, `disableLocalAuth: true`, base `docurag` (conteneurs : voir [architecture](architecture.md#7-modèle-de-données)) |
 | Azure OpenAI | S0 | `disableLocalAuth: true` ; déploiements `text-embedding-3-small` et `gpt-4o-mini` (Standard, 50 k TPM) |
@@ -97,7 +99,6 @@ injectée dans les applications.
 | Identité managée | Container Registry | AcrPull | tirage des images |
 | Identité managée | Key Vault | Key Vault Secrets User | réservé |
 | Identité managée | App Configuration | App Configuration Data Reader | réservé |
-| Identité système du topic Event Grid | Service Bus | Azure Service Bus Data Sender | livraison des événements |
 | Développeur (`principalId`, optionnel) | Cosmos DB | Data Contributor | tests locaux contre Azure avec `az login` |
 
 ## Configuration des applications

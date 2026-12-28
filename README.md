@@ -128,6 +128,9 @@ Prérequis : [Azure Developer CLI](https://aka.ms/azd), une souscription Azure, 
 
 ```bash
 azd up            # provisionne l'infra + build/push images + déploie
+# Une seule fois, après le premier déploiement du code (Event Grid exige que la
+# fonction IngestBlob existe) : abonnement BlobCreated → Function
+azd env set INGESTION_SUBSCRIPTION_ENABLED true && azd provision
 ./scripts/upload-corpus.sh   # pousse le corpus → déclenche l'ingestion
 azd down          # détruit tout proprement
 ```
