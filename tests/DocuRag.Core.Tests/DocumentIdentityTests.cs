@@ -98,4 +98,34 @@ public class DocumentIdentityTests
         Assert.Equal(DocumentIdentity.ToDocumentId("ohada/Acte Uniforme.pdf"), DocumentIdentity.ToDocumentId(path));
         Assert.Equal("Acte Uniforme.pdf", DocumentIdentity.ToFileName(path));
     }
+
+    [Theory]
+    [InlineData("http://azurite:10000/devstoreaccount1/documents/ohada/acte.pdf", "documents", "ohada/acte.pdf")]
+    [InlineData("http://127.0.0.1:10000/devstoreaccount1/documents/dgi/d%C3%A9cret.pdf", "documents", "dgi/décret.pdf")]
+    [InlineData("https://st.blob.core.windows.net/documents/ohada/acte.pdf", "documents", "ohada/acte.pdf")]
+    public void SplitBlobUrl_AzureAndAzurite_ReturnsContainerAndPath(string url, string container, string path)
+    {
+        var (actualContainer, actualPath) = DocumentIdentity.SplitBlobUrl(url)
+            ?? throw new Xunit.Sdk.XunitException($"URL non découpée : {url}");
+
+        Assert.Equal(container, actualContainer);
+        Assert.Equal(path, actualPath);
+    }
+
+    [Theory]
+    [InlineData("http://azurite:10000/devstoreaccount1/documents")]
+    [InlineData("http://azurite:10000/devstoreaccount1/documents/")]
+    public void SplitBlobUrl_AzuriteContainerOnly_ReturnsNull(string url)
+    {
+        Assert.Null(DocumentIdentity.SplitBlobUrl(url));
+    }
+
+    [Fact]
+    public void ToBlobPath_AzuriteAndAzure_GiveSameIdentity()
+    {
+        var local = DocumentIdentity.ToBlobPath("http://azurite:10000/devstoreaccount1/documents/ohada/acte.pdf")!;
+        var azure = DocumentIdentity.ToBlobPath("https://st.blob.core.windows.net/documents/ohada/acte.pdf")!;
+
+        Assert.Equal(DocumentIdentity.ToDocumentId(azure), DocumentIdentity.ToDocumentId(local));
+    }
 }

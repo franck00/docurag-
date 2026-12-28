@@ -52,14 +52,27 @@ public static class DocumentIdentity
             : documentType.Trim().ToLowerInvariant();
 
     /// <summary>
+    /// Nom du compte de développement d'Azurite (émulateur Storage, stack Docker locale).
+    /// Ses URL sont « path-style » : <c>http://azurite:10000/devstoreaccount1/{conteneur}/{chemin}</c>.
+    /// </summary>
+    public const string AzuriteAccountName = "devstoreaccount1";
+
+    /// <summary>
     /// Chemin du blob dans son conteneur à partir de son URL complète
     /// (<c>https://{compte}.blob.core.windows.net/{conteneur}/{chemin}</c> → <c>{chemin}</c>),
     /// décodé (<c>%20</c> → espace, <c>%C3%A9</c> → <c>é</c>) pour que l'identité, le type et le
-    /// nom de fichier stockés correspondent au nom réel du blob — comme le fait déjà le
-    /// téléchargeur côté worker. Renvoie <c>null</c> si l'URL n'est pas une URL absolue
-    /// exploitable ou ne désigne pas un blob (conteneur seul).
+    /// nom de fichier stockés correspondent au nom réel du blob. Renvoie <c>null</c> si l'URL
+    /// n'est pas une URL absolue exploitable ou ne désigne pas un blob (conteneur seul).
     /// </summary>
-    public static string? ToBlobPath(string? blobUrl)
+    public static string? ToBlobPath(string? blobUrl) => SplitBlobUrl(blobUrl)?.BlobPath;
+
+    /// <summary>
+    /// Découpe l'URL d'un blob en (conteneur, chemin décodé). Gère les URL Azure
+    /// (<c>/{conteneur}/{chemin}</c>) et les URL path-style d'Azurite
+    /// (<c>/devstoreaccount1/{conteneur}/{chemin}</c>), pour que l'identité d'un document
+    /// soit la même en local et sur Azure. <c>null</c> si l'URL ne désigne pas un blob.
+    /// </summary>
+    public static (string Container, string BlobPath)? SplitBlobUrl(string? blobUrl)
     {
         if (string.IsNullOrWhiteSpace(blobUrl)
             || !Uri.TryCreate(blobUrl.Trim(), UriKind.Absolute, out var uri))
@@ -68,13 +81,18 @@ public static class DocumentIdentity
         }
 
         var path = uri.AbsolutePath.TrimStart('/');
+        if (path.StartsWith(AzuriteAccountName + "/", StringComparison.Ordinal))
+        {
+            path = path[(AzuriteAccountName.Length + 1)..];
+        }
+
         var slash = path.IndexOf('/');
-        if (slash < 0 || slash == path.Length - 1)
+        if (slash <= 0 || slash == path.Length - 1)
         {
             return null;
         }
 
-        return Uri.UnescapeDataString(path[(slash + 1)..]);
+        return (Uri.UnescapeDataString(path[..slash]), Uri.UnescapeDataString(path[(slash + 1)..]));
     }
 
     /// <summary>Nom de fichier seul (dernier segment du chemin).</summary>

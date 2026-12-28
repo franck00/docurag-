@@ -21,4 +21,22 @@ public sealed class AzureOpenAIOptions
 
     /// <summary>Dimensions des embeddings (1536 pour text-embedding-3-small).</summary>
     public int EmbeddingDimensions { get; set; } = 1536;
+
+    /// <summary>
+    /// Fournisseur : Azure OpenAI (défaut, managed identity) ou une API compatible OpenAI
+    /// (Ollama dans la stack Docker locale, gratuite). Dans ce cas <see cref="Endpoint"/> est
+    /// l'URL de base de l'API (ex. <c>http://ollama:11434/v1</c>) et les noms de
+    /// déploiement sont des noms de modèles.
+    /// </summary>
+    public AiProvider Provider { get; set; } = AiProvider.AzureOpenAI;
+
+    /// <summary>Clé d'API pour <see cref="AiProvider.OpenAICompatible"/> (Ollama l'ignore).</summary>
+    public string? ApiKey { get; set; }
+}
+
+/// <summary>Fournisseur des modèles d'embeddings et de chat.</summary>
+public enum AiProvider
+{
+    AzureOpenAI,
+    OpenAICompatible,
 }

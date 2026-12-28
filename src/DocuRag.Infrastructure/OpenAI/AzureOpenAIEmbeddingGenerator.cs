@@ -1,4 +1,4 @@
-using Azure.AI.OpenAI;
+using OpenAI;
 using DocuRag.Core.Contracts;
 using DocuRag.Infrastructure.Options;
 using Microsoft.Extensions.Options;
@@ -16,14 +16,18 @@ public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
 {
     private readonly EmbeddingClient _client;
     private readonly int _dimensions;
+    private readonly bool _sendDimensions;
 
     public AzureOpenAIEmbeddingGenerator(
-        AzureOpenAIClient client, IOptions<AzureOpenAIOptions> options)
+        OpenAIClient client, IOptions<AzureOpenAIOptions> options)
     {
         ArgumentNullException.ThrowIfNull(client);
         var o = options.Value;
         _client = client.GetEmbeddingClient(o.EmbeddingDeployment);
         _dimensions = o.EmbeddingDimensions;
+        // Le paramètre « dimensions » (réduction de text-embedding-3-*) n'est envoyé qu'à
+        // Azure OpenAI : les modèles locaux (Ollama) ont une dimension fixe.
+        _sendDimensions = o.Provider == AiProvider.AzureOpenAI;
     }
 
     public int Dimensions => _dimensions;
@@ -37,7 +41,9 @@ public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
             return [];
         }
 
-        var options = new EmbeddingGenerationOptions { Dimensions = _dimensions };
+        var options = _sendDimensions
+            ? new EmbeddingGenerationOptions { Dimensions = _dimensions }
+            : new EmbeddingGenerationOptions();
         var response = await _client.GenerateEmbeddingsAsync(inputs, options, cancellationToken);
 
         // L'API associe chaque embedding à l'index de son input : on s'appuie sur ce champ
