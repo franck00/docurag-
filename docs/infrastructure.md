@@ -23,7 +23,7 @@ flowchart TB
 
         subgraph MSG["Messagerie"]
             EGT["Event Grid<br/>system topic du Storage"]
-            SB[["Service Bus Standard<br/>queue doc-processing"]]
+            SB[["Service Bus Basic<br/>queue doc-processing"]]
         end
 
         subgraph COMPUTE["Calcul"]
@@ -71,7 +71,7 @@ flowchart TB
 | Identité managée | user-assigned | partagée par la Function, le worker et l'API |
 | Storage Account | Standard LRS | conteneurs `documents` (PDF) et `app-package` (code de la Function) ; accès public blob désactivé ; TLS 1.2 min. ; clé partagée laissée active (exigée par le runtime Functions) |
 | Event Grid | system topic | abonnement `pdf-to-ingestion` → Function `IngestBlob` (si `ingestionSubscriptionEnabled`) ; filtre `BlobCreated`, sujet `/containers/documents/`, suffixe `.pdf`, schéma CloudEvents 1.0, 10 tentatives sur 24 h |
-| Service Bus | Standard | queue `doc-processing`, `lockDuration` 5 min, `maxDeliveryCount` 5, DLQ |
+| Service Bus | Basic | queue `doc-processing`, `lockDuration` 5 min, `maxDeliveryCount` 5, DLQ |
 | Cosmos DB NoSQL | **serverless** | capacité `EnableNoSQLVectorSearch`, `disableLocalAuth: true`, base `docurag` (conteneurs : voir [architecture](architecture.md#7-modèle-de-données)) |
 | Azure OpenAI | S0 | `disableLocalAuth: true` ; déploiements `text-embedding-3-small` et `gpt-4o-mini` (Standard, 50 k TPM) |
 | Container Registry | Basic | `adminUserEnabled: false` (pull par identité) |
@@ -149,7 +149,7 @@ flowchart LR
 | Worker | Container Apps Consumption, scale to zero | 0 |
 | API | 1 réplica minimum | faible, continu |
 | Function | Flex Consumption (exécutions) | ~0 |
-| Service Bus Standard | forfait de base | faible, continu |
+| Service Bus Basic | à l'opération (par million) | ~0 |
 | Azure OpenAI | tokens consommés | 0 |
 | ACR Basic, Log Analytics | forfait / Go ingéré | faible |
 

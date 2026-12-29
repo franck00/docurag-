@@ -89,11 +89,16 @@ resource deployContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
 }
 
 // --- Service Bus : namespace + queue doc-processing (avec DLQ) ---------------
+// SKU Basic (plan J2/J14 : « Basic tant que tu n'as pas besoin des topics ») : facturé à
+// l'opération, sans forfait horaire. Suffisant ici : une seule queue, DLQ, PeekLock,
+// maxDeliveryCount, peek de la DLQ, scaler KEDA et RBAC Entra ID sont tous disponibles en
+// Basic. Passer en Standard seulement pour topics/abonnements, sessions, transactions ou
+// détection des doublons (requiresDuplicateDetection) — aucune n'est utilisée par le code.
 resource serviceBus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   name: '${prefix}-sb-${resourceToken}'
   location: location
   tags: tags
-  sku: { name: 'Standard', tier: 'Standard' }
+  sku: { name: 'Basic', tier: 'Basic' }
   properties: {}
 }
 

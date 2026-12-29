@@ -419,3 +419,27 @@ et le worker, qui attend un `DocumentMessage`, aurait dead-letteré chaque docum
 Flex Consumption, et le parcours complet dépôt d'un PDF → Function → queue → worker.
 Si `azd provision` échoue à la validation du webhook, vérifier que `azd deploy ingestion` a bien
 publié la fonction `IngestBlob` (portail → Function App → Fonctions).
+
+## Amélioration quotidienne — 2026-12-29
+
+**Service Bus en SKU Basic (réduction des coûts fixes).** Le Bicep provisionnait un namespace
+Standard (forfait horaire facturé même au repos), alors que le plan demande « Service Bus en
+Basic tant que tu n'as pas besoin des topics » (J2 et section coûts).
+
+- `infra/resources.bicep` : `sku: Basic` avec un commentaire qui rappelle quand repasser en
+  Standard. Vérifié dans le code : une seule queue, aucun topic/abonnement, aucune session,
+  transaction, ni message planifié ; la détection des doublons n'était pas activée non plus
+  (le `MessageId = DocumentId` reste sans effet côté broker, comme avant). Les propriétés de la
+  queue (`lockDuration` 5 min, `maxDeliveryCount` 5, DLQ à l'expiration, TTL 14 jours — le
+  maximum en Basic) sont inchangées.
+- KEDA (`azure-servicebus`, identité managée) et les rôles Data Sender / Data Receiver ne
+  dépendent pas du SKU : rien à modifier. Depuis le 28/12, Event Grid ne livre plus vers
+  Service Bus, donc aucune contrainte de ce côté non plus.
+- Docs alignées : ADR-02 (`docs/decisions.md`), `docs/infrastructure.md` (schéma, tableau des
+  ressources, tableau des coûts), `docs/architecture.md`.
+
+**Vérifié** : `bicep build infra/main.bicep` sans erreur.
+**Non vérifié** (pas d'accès Azure) : `azd provision` réel. Attention, Azure ne permet pas de
+rétrograder un namespace existant Standard → Basic : sur un environnement déjà provisionné,
+faire `azd down` puis `azd up` (ou supprimer le namespace). Vérifier ensuite le scale KEDA
+(`scripts/load-test.sh`) et `GET /dead-letters`.

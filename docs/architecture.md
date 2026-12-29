@@ -90,7 +90,7 @@ flowchart TD
 | `DocuRag.Worker` | Worker Service .NET 10 | Consomme la queue, extrait, découpe, vectorise, indexe ; change feed des stats | Container Apps, 0 → 10 réplicas (KEDA) |
 | `DocuRag.Api` | ASP.NET Core Minimal API | `/ask`, `/documents`, `/dead-letters`, `/health` | Container Apps, 1 → 5 réplicas |
 | Blob Storage | — | Dépôt des PDF (`documents/{type}/{fichier}.pdf`) | Standard LRS |
-| Service Bus | — | Découplage ingestion / traitement, retry, DLQ | Standard |
+| Service Bus | — | Découplage ingestion / traitement, retry, DLQ | Basic |
 | Cosmos DB NoSQL | — | Métadonnées + chunks vectorisés (DiskANN) | Serverless |
 | Azure OpenAI | — | `text-embedding-3-small` (1536 d), `gpt-4o-mini` | S0 |
 
