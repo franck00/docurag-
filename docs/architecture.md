@@ -362,13 +362,12 @@ flowchart LR
 
 ## 12. Écarts connus
 
-- **Abonnement Event Grid** : dans `infra/resources.bicep`, l'abonnement `pdf-to-queue` livre
-  aujourd'hui l'événement **directement dans la queue Service Bus**, sans passer par la
-  Function. Le worker attend un `DocumentMessage` et recevrait un CloudEvent : sur Azure, les
-  documents finiraient en DLQ (`DeserializationError`). La cible décrite ci-dessus
-  (Event Grid → Function → Service Bus) est celle du plan et du code ; l'abonnement doit
-  pointer vers la Function `IngestBlob` (à créer après le déploiement du code, Event Grid
-  validant l'existence de la fonction). La stack locale suit déjà le bon chemin.
+- **Abonnement Event Grid en deux temps** : l'abonnement `pdf-to-ingestion`
+  (Event Grid → Function `IngestBlob`) n'est créé que si `ingestionSubscriptionEnabled` vaut
+  `true`, car Event Grid valide l'existence de la fonction à la création. Après le premier
+  `azd up` : `azd env set INGESTION_SUBSCRIPTION_ENABLED true` puis `azd provision`. Tant que
+  ce n'est pas fait, un PDF déposé n'est pas ingéré. (Corrigé le 2026-12-28 : l'abonnement
+  livrait auparavant le CloudEvent brut dans la queue, que le worker aurait dead-letteré.)
 - **Déploiement non encore validé** sur une souscription réelle (`azd up`) : quotas de
   modèles et région du vector search à confirmer.
 - Cache sémantique en mémoire : non partagé entre réplicas, non invalidé à la ré-indexation

@@ -17,6 +17,9 @@ param principalId string = ''
 @description('Active le cache sémantique de /ask (J13) sur l\'API. `azd env set SEMANTIC_CACHE_ENABLED true` puis `azd provision`.')
 param semanticCacheEnabled bool = false
 
+@description('Abonnement Event Grid → Function IngestBlob. Après le premier `azd up` : `azd env set INGESTION_SUBSCRIPTION_ENABLED true` puis `azd provision`.')
+param ingestionSubscriptionEnabled bool = false
+
 var tags = {
   'azd-env-name': environmentName
 }
@@ -36,6 +39,7 @@ module resources 'resources.bicep' = {
     environmentName: environmentName
     principalId: principalId
     semanticCacheEnabled: semanticCacheEnabled
+    ingestionSubscriptionEnabled: ingestionSubscriptionEnabled
   }
 }
 
@@ -47,3 +51,4 @@ output AZURE_OPENAI_ENDPOINT string = resources.outputs.AZURE_OPENAI_ENDPOINT
 output AZURE_COSMOS_ENDPOINT string = resources.outputs.AZURE_COSMOS_ENDPOINT
 output AZURE_SERVICEBUS_NAMESPACE string = resources.outputs.AZURE_SERVICEBUS_NAMESPACE
 output AZURE_STORAGE_BLOB_ENDPOINT string = resources.outputs.AZURE_STORAGE_BLOB_ENDPOINT
+output INGESTION_SUBSCRIPTION_ENABLED bool = resources.outputs.INGESTION_SUBSCRIPTION_ENABLED

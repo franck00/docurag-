@@ -395,3 +395,27 @@ bien *avant* d'appeler Azure : le projet `DocuRag.Api.Tests` ne contenait que le
 `Microsoft.AspNetCore.Mvc.Testing`). Cas volontairement non couvert : corps JSON sans champ
 `question` (rejeté par le binding avant la validation ; le code de statut renvoyé en
 environnement Development reste à confirmer).
+
+## Amélioration quotidienne — 2026-12-28
+
+**Abonnement Event Grid → Function d'ingestion (écart `architecture.md` § 12).** L'abonnement
+`pdf-to-queue` livrait le CloudEvent `BlobCreated` directement dans la queue Service Bus :
+la Function `IngestBlob` n'était jamais appelée (pas d'enregistrement `Pending` dans Cosmos)
+et le worker, qui attend un `DocumentMessage`, aurait dead-letteré chaque document.
+
+- `infra/resources.bicep` : abonnement remplacé par `pdf-to-ingestion`, destination
+  `AzureFunction` (`{functionApp}/functions/IngestBlob`, 1 événement par lot), mêmes filtres
+  (`BlobCreated`, conteneur `documents`, suffixe `.pdf`, CloudEvents 1.0), retry explicite
+  (10 tentatives, TTL 24 h). L'identité système du topic et son rôle Service Bus Data Sender,
+  devenus inutiles, sont supprimés (le RBAC de la Function et de KEDA est inchangé).
+- Nouveau paramètre `ingestionSubscriptionEnabled` (défaut `false`, variable azd
+  `INGESTION_SUBSCRIPTION_ENABLED`) : Event Grid refuse un abonnement vers une fonction pas
+  encore déployée, donc procédure en deux temps — `azd up`, puis
+  `azd env set INGESTION_SUBSCRIPTION_ENABLED true && azd provision`.
+- README (section déploiement), `docs/infrastructure.md` et `docs/architecture.md` § 12 mis à jour.
+
+**Vérifié** : `bicep build infra/main.bicep` sans erreur ni avertissement, JSON des paramètres valide.
+**Non vérifié** (pas d'accès Azure) : création réelle de l'abonnement vers une Function en
+Flex Consumption, et le parcours complet dépôt d'un PDF → Function → queue → worker.
+Si `azd provision` échoue à la validation du webhook, vérifier que `azd deploy ingestion` a bien
+publié la fonction `IngestBlob` (portail → Function App → Fonctions).
