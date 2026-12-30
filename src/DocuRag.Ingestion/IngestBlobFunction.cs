@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Azure.Messaging;
 using DocuRag.Core.Contracts;
 using DocuRag.Core.Messaging;
@@ -31,7 +30,16 @@ public sealed class IngestBlobFunction
     public async Task Run(
         [EventGridTrigger] CloudEvent cloudEvent, CancellationToken cancellationToken)
     {
-        var blobUrl = ExtractBlobUrl(cloudEvent);
+        if (!BlobCreatedEventReader.IsBlobCreated(cloudEvent.Type))
+        {
+            // Filtré côté abonnement : ne devrait pas arriver, mais un rejeu manuel ou un
+            // abonnement mal configuré ne doit pas créer de document fantôme.
+            _logger.LogWarning("Type d'événement inattendu, ignoré : {Type}", cloudEvent.Type);
+            return;
+        }
+
+        var blobUrl = BlobCreatedEventReader.TryReadBlobUrl(
+            cloudEvent.Data?.ToMemory() ?? ReadOnlyMemory<byte>.Empty);
         if (blobUrl is null)
         {
             _logger.LogWarning("Événement sans URL de blob exploitable : {Type}", cloudEvent.Type);
@@ -80,19 +88,5 @@ public sealed class IngestBlobFunction
         _logger.LogInformation(
             "Document {DocumentId} ({Type}) mis en file depuis {Blob}.",
             documentId, documentType, blobUrl);
-    }
-
-    /// <summary>Lit l'URL du blob dans la donnée de l'événement <c>BlobCreated</c>.</summary>
-    private static string? ExtractBlobUrl(CloudEvent cloudEvent)
-    {
-        if (cloudEvent.Data is null)
-        {
-            return null;
-        }
-
-        using var doc = JsonDocument.Parse(cloudEvent.Data);
-        return doc.RootElement.TryGetProperty("url", out var url)
-            ? url.GetString()
-            : null;
     }
 }

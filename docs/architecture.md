@@ -295,6 +295,7 @@ Message Service Bus (`DocumentMessage`, JSON) : `documentId`, `blobUrl`, `fileNa
 | Message rejoué (redelivery, retry) | mêmes ids de chunks → ré-écriture à l'identique, pas de doublon |
 | PDF remplacé par une version plus courte | les chunks d'index supérieur sont supprimés avant le passage à `Indexed` |
 | URL de blob malformée côté Function | événement ignoré avec un avertissement (pas de retry Event Grid inutile) |
+| Événement d'un autre type que `BlobCreated`, donnée vide, JSON invalide ou `url` absente / non textuelle côté Function | événement ignoré avec un avertissement (pas de retry Event Grid inutile) |
 | Lock du message | 5 min (`lockDuration`), `MaxConcurrentCalls = 4`, `PrefetchCount = 8` par réplica |
 
 La DLQ se consulte sans rien consommer via `GET /dead-letters?max=N` (peek, max 100) :

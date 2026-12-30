@@ -443,3 +443,29 @@ Basic tant que tu n'as pas besoin des topics » (J2 et section coûts).
 rétrograder un namespace existant Standard → Basic : sur un environnement déjà provisionné,
 faire `azd down` puis `azd up` (ou supprimer le namespace). Vérifier ensuite le scale KEDA
 (`scripts/load-test.sh`) et `GET /dead-letters`.
+
+## Amélioration quotidienne — 2026-12-30
+
+**Lecture défensive de l'événement Event Grid dans la Function d'ingestion (robustesse).**
+`IngestBlob` lisait `data.url` avec `JsonDocument.Parse` puis `GetString()` sans garde : une
+donnée qui n'est pas du JSON valide, ou un `url` numérique / objet, levait une exception, et
+Event Grid relançait alors la livraison (10 tentatives sur 24 h) pour un résultat identique.
+Le type d'événement n'était pas non plus contrôlé : seul le filtre de l'abonnement protégeait
+d'un événement autre que `BlobCreated` (rejeu manuel, abonnement mal configuré).
+
+- `BlobCreatedEventReader` (Core, `Messaging/`) : `IsBlobCreated(type)` (comparaison exacte
+  avec `Microsoft.Storage.BlobCreated`) et `TryReadBlobUrl(data)` qui renvoie `null` — sans
+  lever — pour une donnée vide, un JSON invalide ou non objet, un `url` absent, non textuel ou
+  blanc. Placé dans Core pour être testable sans le SDK Functions.
+- `IngestBlobFunction` : ignore avec un avertissement un événement d'un autre type, puis
+  utilise le helper (méthode privée `ExtractBlobUrl` supprimée). Comportement inchangé pour un
+  événement `BlobCreated` valide (même forme que celle envoyée par `scripts/local-ingest.sh`).
+- Tests (`BlobCreatedEventReaderTests`) : donnée `BlobCreated` réelle, donnée vide, 12 données
+  inexploitables, 5 cas de type d'événement.
+- `docs/architecture.md` : ligne ajoutée au tableau de gestion des erreurs.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors, analyseurs xUnit sur `InlineData(null)`) /
+`dotnet test tests/DocuRag.Core.Tests`, puis un dépôt de PDF via `scripts/local-ingest.sh` sur
+la stack Docker pour confirmer que l'ingestion fonctionne toujours (`cloudEvent.Data` non nul,
+`Type` bien renseigné par le déclencheur Event Grid en schéma CloudEvents).
