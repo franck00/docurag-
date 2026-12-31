@@ -3,6 +3,7 @@ using DocuRag.Core.Contracts;
 using DocuRag.Core.Models;
 using DocuRag.Infrastructure.DependencyInjection;
 using DocuRag.Infrastructure.Messaging;
+using DocuRag.Infrastructure.OpenAI;
 using DocuRag.Infrastructure.Rag;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
@@ -28,6 +29,7 @@ if (!string.IsNullOrEmpty(
             .AddHttpClientInstrumentation())
         .WithMetrics(metrics => metrics
             .AddMeter("DocuRag.Api")
+            .AddMeter(OpenAITokenMetrics.MeterName)
             .AddAspNetCoreInstrumentation())
         .UseAzureMonitorExporter();
 }

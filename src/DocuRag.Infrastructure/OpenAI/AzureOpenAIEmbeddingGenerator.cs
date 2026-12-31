@@ -15,6 +15,7 @@ namespace DocuRag.Infrastructure.OpenAI;
 public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
 {
     private readonly EmbeddingClient _client;
+    private readonly string _deployment;
     private readonly int _dimensions;
     private readonly bool _sendDimensions;
 
@@ -23,7 +24,8 @@ public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
     {
         ArgumentNullException.ThrowIfNull(client);
         var o = options.Value;
-        _client = client.GetEmbeddingClient(o.EmbeddingDeployment);
+        _deployment = o.EmbeddingDeployment;
+        _client = client.GetEmbeddingClient(_deployment);
         _dimensions = o.EmbeddingDimensions;
         // Le paramètre « dimensions » (réduction de text-embedding-3-*) n'est envoyé qu'à
         // Azure OpenAI : les modèles locaux (Ollama) ont une dimension fixe.
@@ -45,6 +47,10 @@ public sealed class AzureOpenAIEmbeddingGenerator : IEmbeddingGenerator
             ? new EmbeddingGenerationOptions { Dimensions = _dimensions }
             : new EmbeddingGenerationOptions();
         var response = await _client.GenerateEmbeddingsAsync(inputs, options, cancellationToken);
+        // Un embedding n'a pas de tokens de sortie : seule l'entrée est facturée.
+        OpenAITokenMetrics.Record(
+            OpenAITokenMetrics.EmbeddingOperation, _deployment,
+            response.Value.Usage?.InputTokenCount, outputTokens: null);
 
         // L'API associe chaque embedding à l'index de son input : on s'appuie sur ce champ
         // plutôt que sur l'ordre de la réponse pour ne jamais attacher un vecteur au mauvais chunk.

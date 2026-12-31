@@ -469,3 +469,28 @@ d'un événement autre que `BlobCreated` (rejeu manuel, abonnement mal configur�
 `dotnet test tests/DocuRag.Core.Tests`, puis un dépôt de PDF via `scripts/local-ingest.sh` sur
 la stack Docker pour confirmer que l'ingestion fonctionne toujours (`cloudEvent.Data` non nul,
 `Type` bien renseigné par le déclencheur Event Grid en schéma CloudEvents).
+
+## Amélioration quotidienne — 2026-12-31
+
+**Métrique de consommation de tokens Azure OpenAI (J12, requête KQL n° 4).** La requête
+« coût en tokens par jour » de `docs/kql.md` supposait une métrique `openai.tokens` qu'aucun
+service n'émettait : elle ne pouvait rien renvoyer.
+
+- `OpenAITokenMetrics` (Infrastructure/OpenAI) : meter `DocuRag.OpenAI`, compteur
+  `docurag.openai.tokens` avec les tags `operation` (`chat` / `embedding`), `token.type`
+  (`input` / `output`) et `model` (nom du déploiement). Les valeurs absentes ou ≤ 0 sont
+  ignorées (Ollama ne renvoie pas toujours `usage`).
+- `AzureOpenAIChatService` et `AzureOpenAIEmbeddingGenerator` lisent le champ `Usage` de la
+  réponse (entrée + sortie pour le chat, entrée seule pour les embeddings).
+- Meter abonné par OpenTelemetry dans l'API (chat + embedding de la question) et le worker
+  (embeddings des chunks).
+- `docs/kql.md` : requête n° 4 réécrite (nom réel, ventilation par jour / modèle / opération /
+  type de token, `valueSum` comme la requête n° 6).
+- 4 tests (`OpenAITokenMetricsTests`, 8 cas) via `MeterListener`, isolés par un nom de modèle
+  propre à chaque test puisque le meter est statique.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors ; propriétés `ChatCompletion.Usage` /
+`OpenAIEmbeddingCollection.Usage` et `InputTokenCount` / `OutputTokenCount` en OpenAI 2.1.0) /
+`dotnet test tests/DocuRag.Infrastructure.Tests`, puis la présence de la métrique dans
+`customMetrics` une fois déployé (nom des `customDimensions` côté exporteur Azure Monitor).
