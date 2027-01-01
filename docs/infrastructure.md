@@ -23,7 +23,7 @@ flowchart TB
 
         subgraph MSG["Messagerie"]
             EGT["Event Grid<br/>system topic du Storage"]
-            SB[["Service Bus Standard<br/>queue doc-processing"]]
+            SB[["Service Bus Basic<br/>queue doc-processing"]]
         end
 
         subgraph COMPUTE["Calcul"]
@@ -71,7 +71,7 @@ flowchart TB
 | Identité managée | user-assigned | partagée par la Function, le worker et l'API |
 | Storage Account | Standard LRS | conteneurs `documents` (PDF) et `app-package` (code de la Function) ; accès public blob désactivé ; TLS 1.2 min. ; clé partagée laissée active (exigée par le runtime Functions) |
 | Event Grid | system topic | abonnement `pdf-to-ingestion` → Function `IngestBlob` (si `ingestionSubscriptionEnabled`) ; filtre `BlobCreated`, sujet `/containers/documents/`, suffixe `.pdf`, schéma CloudEvents 1.0, 10 tentatives sur 24 h |
-| Service Bus | Standard | queue `doc-processing`, `lockDuration` 5 min, `maxDeliveryCount` 5, DLQ |
+| Service Bus | Basic | queue `doc-processing`, `lockDuration` 5 min, `maxDeliveryCount` 5, DLQ |
 | Cosmos DB NoSQL | **serverless** | capacité `EnableNoSQLVectorSearch`, `disableLocalAuth: true`, base `docurag` (conteneurs : voir [architecture](architecture.md#7-modèle-de-données)) |
 | Azure OpenAI | S0 | `disableLocalAuth: true` ; déploiements `text-embedding-3-small` et `gpt-4o-mini` (Standard, 50 k TPM) |
 | Container Registry | Basic | `adminUserEnabled: false` (pull par identité) |
@@ -82,6 +82,7 @@ flowchart TB
 | Key Vault | standard | provisionné, non utilisé par le code (aucun secret applicatif) |
 | App Configuration | standard | `disableLocalAuth: true` ; provisionné, le flag du cache sémantique passe aujourd'hui par variable d'environnement |
 | Log Analytics + App Insights | PerGB2018 | cible des traces OpenTelemetry et des logs Container Apps |
+| Budget (Cost Management) | mensuel, gratuit | créé seulement si `budgetContactEmail` est renseigné ; montant `budgetAmount` (10 par défaut, devise de facturation) ; e-mail à 80 % du réel et à 100 % du prévisionnel ; portée limitée au resource group |
 
 ## RBAC
 
@@ -149,9 +150,10 @@ flowchart LR
 | Worker | Container Apps Consumption, scale to zero | 0 |
 | API | 1 réplica minimum | faible, continu |
 | Function | Flex Consumption (exécutions) | ~0 |
-| Service Bus Standard | forfait de base | faible, continu |
+| Service Bus Basic | à l'opération (par million) | ~0 |
 | Azure OpenAI | tokens consommés | 0 |
 | ACR Basic, Log Analytics | forfait / Go ingéré | faible |
 
-Règles : alerte de budget dès le provisionnement, `azd down` entre deux sessions, et la
+Règles : alerte de budget dès le provisionnement (`azd env set AZURE_BUDGET_CONTACT_EMAIL moi@exemple.com`,
+optionnellement `AZURE_BUDGET_AMOUNT`, avant `azd up` ou suivi d'un `azd provision`), `azd down` entre deux sessions, et la
 [stack Docker locale](local-docker.md) (0 €) pour développer.

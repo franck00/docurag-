@@ -13,11 +13,13 @@ namespace DocuRag.Infrastructure.OpenAI;
 public sealed class AzureOpenAIChatService : IChatCompletionService
 {
     private readonly ChatClient _client;
+    private readonly string _deployment;
 
     public AzureOpenAIChatService(OpenAIClient client, IOptions<AzureOpenAIOptions> options)
     {
         ArgumentNullException.ThrowIfNull(client);
-        _client = client.GetChatClient(options.Value.ChatDeployment);
+        _deployment = options.Value.ChatDeployment;
+        _client = client.GetChatClient(_deployment);
     }
 
     public async Task<string> CompleteAsync(
@@ -33,6 +35,11 @@ public sealed class AzureOpenAIChatService : IChatCompletionService
         var options = new ChatCompletionOptions { Temperature = 0.1f };
 
         var completion = await _client.CompleteChatAsync(messages, options, cancellationToken);
+        var usage = completion.Value.Usage;
+        OpenAITokenMetrics.Record(
+            OpenAITokenMetrics.ChatOperation, _deployment,
+            usage?.InputTokenCount, usage?.OutputTokenCount);
+
         return completion.Value.Content.Count > 0
             ? completion.Value.Content[0].Text
             : string.Empty;

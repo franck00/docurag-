@@ -419,3 +419,105 @@ et le worker, qui attend un `DocumentMessage`, aurait dead-letteré chaque docum
 Flex Consumption, et le parcours complet dépôt d'un PDF → Function → queue → worker.
 Si `azd provision` échoue à la validation du webhook, vérifier que `azd deploy ingestion` a bien
 publié la fonction `IngestBlob` (portail → Function App → Fonctions).
+
+## Amélioration quotidienne — 2026-12-29
+
+**Service Bus en SKU Basic (réduction des coûts fixes).** Le Bicep provisionnait un namespace
+Standard (forfait horaire facturé même au repos), alors que le plan demande « Service Bus en
+Basic tant que tu n'as pas besoin des topics » (J2 et section coûts).
+
+- `infra/resources.bicep` : `sku: Basic` avec un commentaire qui rappelle quand repasser en
+  Standard. Vérifié dans le code : une seule queue, aucun topic/abonnement, aucune session,
+  transaction, ni message planifié ; la détection des doublons n'était pas activée non plus
+  (le `MessageId = DocumentId` reste sans effet côté broker, comme avant). Les propriétés de la
+  queue (`lockDuration` 5 min, `maxDeliveryCount` 5, DLQ à l'expiration, TTL 14 jours — le
+  maximum en Basic) sont inchangées.
+- KEDA (`azure-servicebus`, identité managée) et les rôles Data Sender / Data Receiver ne
+  dépendent pas du SKU : rien à modifier. Depuis le 28/12, Event Grid ne livre plus vers
+  Service Bus, donc aucune contrainte de ce côté non plus.
+- Docs alignées : ADR-02 (`docs/decisions.md`), `docs/infrastructure.md` (schéma, tableau des
+  ressources, tableau des coûts), `docs/architecture.md`.
+
+**Vérifié** : `bicep build infra/main.bicep` sans erreur.
+**Non vérifié** (pas d'accès Azure) : `azd provision` réel. Attention, Azure ne permet pas de
+rétrograder un namespace existant Standard → Basic : sur un environnement déjà provisionné,
+faire `azd down` puis `azd up` (ou supprimer le namespace). Vérifier ensuite le scale KEDA
+(`scripts/load-test.sh`) et `GET /dead-letters`.
+
+## Amélioration quotidienne — 2026-12-30
+
+**Lecture défensive de l'événement Event Grid dans la Function d'ingestion (robustesse).**
+`IngestBlob` lisait `data.url` avec `JsonDocument.Parse` puis `GetString()` sans garde : une
+donnée qui n'est pas du JSON valide, ou un `url` numérique / objet, levait une exception, et
+Event Grid relançait alors la livraison (10 tentatives sur 24 h) pour un résultat identique.
+Le type d'événement n'était pas non plus contrôlé : seul le filtre de l'abonnement protégeait
+d'un événement autre que `BlobCreated` (rejeu manuel, abonnement mal configuré).
+
+- `BlobCreatedEventReader` (Core, `Messaging/`) : `IsBlobCreated(type)` (comparaison exacte
+  avec `Microsoft.Storage.BlobCreated`) et `TryReadBlobUrl(data)` qui renvoie `null` — sans
+  lever — pour une donnée vide, un JSON invalide ou non objet, un `url` absent, non textuel ou
+  blanc. Placé dans Core pour être testable sans le SDK Functions.
+- `IngestBlobFunction` : ignore avec un avertissement un événement d'un autre type, puis
+  utilise le helper (méthode privée `ExtractBlobUrl` supprimée). Comportement inchangé pour un
+  événement `BlobCreated` valide (même forme que celle envoyée par `scripts/local-ingest.sh`).
+- Tests (`BlobCreatedEventReaderTests`) : donnée `BlobCreated` réelle, donnée vide, 12 données
+  inexploitables, 5 cas de type d'événement.
+- `docs/architecture.md` : ligne ajoutée au tableau de gestion des erreurs.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors, analyseurs xUnit sur `InlineData(null)`) /
+`dotnet test tests/DocuRag.Core.Tests`, puis un dépôt de PDF via `scripts/local-ingest.sh` sur
+la stack Docker pour confirmer que l'ingestion fonctionne toujours (`cloudEvent.Data` non nul,
+`Type` bien renseigné par le déclencheur Event Grid en schéma CloudEvents).
+
+## Amélioration quotidienne — 2026-12-31
+
+**Métrique de consommation de tokens Azure OpenAI (J12, requête KQL n° 4).** La requête
+« coût en tokens par jour » de `docs/kql.md` supposait une métrique `openai.tokens` qu'aucun
+service n'émettait : elle ne pouvait rien renvoyer.
+
+- `OpenAITokenMetrics` (Infrastructure/OpenAI) : meter `DocuRag.OpenAI`, compteur
+  `docurag.openai.tokens` avec les tags `operation` (`chat` / `embedding`), `token.type`
+  (`input` / `output`) et `model` (nom du déploiement). Les valeurs absentes ou ≤ 0 sont
+  ignorées (Ollama ne renvoie pas toujours `usage`).
+- `AzureOpenAIChatService` et `AzureOpenAIEmbeddingGenerator` lisent le champ `Usage` de la
+  réponse (entrée + sortie pour le chat, entrée seule pour les embeddings).
+- Meter abonné par OpenTelemetry dans l'API (chat + embedding de la question) et le worker
+  (embeddings des chunks).
+- `docs/kql.md` : requête n° 4 réécrite (nom réel, ventilation par jour / modèle / opération /
+  type de token, `valueSum` comme la requête n° 6).
+- 4 tests (`OpenAITokenMetricsTests`, 8 cas) via `MeterListener`, isolés par un nom de modèle
+  propre à chaque test puisque le meter est statique.
+
+**Non vérifié** : pas de SDK .NET ni NuGet dans l'environnement — ni build ni tests lancés.
+À vérifier : `dotnet build` (warnings-as-errors ; propriétés `ChatCompletion.Usage` /
+`OpenAIEmbeddingCollection.Usage` et `InputTokenCount` / `OutputTokenCount` en OpenAI 2.1.0) /
+`dotnet test tests/DocuRag.Infrastructure.Tests`, puis la présence de la métrique dans
+`customMetrics` une fois déployé (nom des `customDimensions` côté exporteur Azure Monitor).
+
+## Amélioration quotidienne — 2027-01-01
+
+**Alerte de budget provisionnée par le Bicep (plan J2 / § Maîtrise des coûts).** Le plan
+demande « une alerte de budget dès le J2 » et `docs/infrastructure.md` annonçait déjà « alerte
+de budget dès le provisionnement », mais aucune ressource ne la créait : il fallait y penser à
+la main dans le portail, à chaque nouvel environnement.
+
+- `infra/resources.bicep` : `Microsoft.Consumption/budgets` à la portée du resource group
+  (seules les dépenses de `rg-{env}` comptent), mensuel, e-mail à 80 % du réel et à 100 % du
+  prévisionnel. Ressource gratuite, qui prévient sans rien couper.
+- Créé seulement si un e-mail est fourni (`budgetContactEmail`, vide par défaut) : un
+  `azd up` sans configuration se comporte comme avant.
+- `infra/main.bicep` + `main.parameters.json` : variables azd `AZURE_BUDGET_CONTACT_EMAIL`,
+  `AZURE_BUDGET_AMOUNT` (défaut 10, dans la devise de facturation) et `AZURE_BUDGET_START_DATE`
+  (facultatif ; vide = premier jour du mois du déploiement, calculé par `utcNow`).
+- Docs : ligne dans le tableau des ressources et règle des coûts (`docs/infrastructure.md`),
+  commande dans la section « Déployer sur Azure » du README.
+
+**Vérifié** : `bicep build infra/main.bicep` sans erreur ni avertissement ;
+`main.parameters.json` reste un JSON valide.
+**Non vérifié** (pas d'accès Azure) : création réelle du budget. Points à surveiller : certains
+types de souscription (crédits étudiants / sponsorisés) n'acceptent pas les budgets ; au
+re-provisionnement d'un mois suivant, la date de début recalculée change — si Azure refuse
+cette modification, fixer `azd env set AZURE_BUDGET_START_DATE 2027-01-01` (ou le mois de
+création). Conversion en entier de `AZURE_BUDGET_AMOUNT` par azd supposée comme pour les
+booléens existants.

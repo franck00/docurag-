@@ -20,6 +20,19 @@ param semanticCacheEnabled bool = false
 @description('Abonnement Event Grid → Function IngestBlob. Après le premier `azd up` : `azd env set INGESTION_SUBSCRIPTION_ENABLED true` puis `azd provision`.')
 param ingestionSubscriptionEnabled bool = false
 
+@description('Adresse e-mail qui reçoit les alertes de budget du resource group. Vide = pas de budget. `azd env set AZURE_BUDGET_CONTACT_EMAIL moi@exemple.com` puis `azd provision`.')
+param budgetContactEmail string = ''
+
+@minValue(1)
+@description('Montant mensuel du budget, dans la devise de facturation de la souscription.')
+param budgetAmount int = 10
+
+@description('Premier jour du mois de début du budget (yyyy-MM-01). Vide = mois du déploiement. À fixer si Azure refuse un changement de date au re-provisionnement.')
+param budgetStartDate string = ''
+
+@description('Ne pas renseigner : mois courant, calculé au déploiement (utcNow n\'est autorisé qu\'en valeur par défaut).')
+param deploymentMonth string = utcNow('yyyy-MM-01')
+
 var tags = {
   'azd-env-name': environmentName
 }
@@ -40,6 +53,9 @@ module resources 'resources.bicep' = {
     principalId: principalId
     semanticCacheEnabled: semanticCacheEnabled
     ingestionSubscriptionEnabled: ingestionSubscriptionEnabled
+    budgetContactEmail: budgetContactEmail
+    budgetAmount: budgetAmount
+    budgetStartDate: empty(budgetStartDate) ? deploymentMonth : budgetStartDate
   }
 }
 

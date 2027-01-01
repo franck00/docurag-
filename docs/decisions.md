@@ -16,7 +16,9 @@ traitement scalent indépendamment. En contrepartie : cohérence à terme (le do
 
 **Contexte.** Il faut du retry contrôlé, une file de messages en échec et un scaling sur la
 longueur de la file.
-**Décision.** Service Bus Standard, queue `doc-processing`, `PeekLock`, `maxDeliveryCount` 5.
+**Décision.** Service Bus **Basic**, queue `doc-processing`, `PeekLock`, `maxDeliveryCount` 5.
+Basic suffit (queue unique, DLQ, KEDA, RBAC) et n'a pas de forfait horaire ; Standard ne
+serait justifié que par les topics, sessions, transactions ou la détection des doublons.
 **Conséquences.** DLQ native avec motif, verrou de 5 min adapté aux longs traitements,
 déclencheur KEDA officiel. Event Hubs (streaming, pas de DLQ par message) et Storage Queues
 (pas de DLQ native, messages 64 Ko) écartés.

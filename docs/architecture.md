@@ -90,7 +90,7 @@ flowchart TD
 | `DocuRag.Worker` | Worker Service .NET 10 | Consomme la queue, extrait, découpe, vectorise, indexe ; change feed des stats | Container Apps, 0 → 10 réplicas (KEDA) |
 | `DocuRag.Api` | ASP.NET Core Minimal API | `/ask`, `/documents`, `/dead-letters`, `/health` | Container Apps, 1 → 5 réplicas |
 | Blob Storage | — | Dépôt des PDF (`documents/{type}/{fichier}.pdf`) | Standard LRS |
-| Service Bus | — | Découplage ingestion / traitement, retry, DLQ | Standard |
+| Service Bus | — | Découplage ingestion / traitement, retry, DLQ | Basic |
 | Cosmos DB NoSQL | — | Métadonnées + chunks vectorisés (DiskANN) | Serverless |
 | Azure OpenAI | — | `text-embedding-3-small` (1536 d), `gpt-4o-mini` | S0 |
 
@@ -295,6 +295,7 @@ Message Service Bus (`DocumentMessage`, JSON) : `documentId`, `blobUrl`, `fileNa
 | Message rejoué (redelivery, retry) | mêmes ids de chunks → ré-écriture à l'identique, pas de doublon |
 | PDF remplacé par une version plus courte | les chunks d'index supérieur sont supprimés avant le passage à `Indexed` |
 | URL de blob malformée côté Function | événement ignoré avec un avertissement (pas de retry Event Grid inutile) |
+| Événement d'un autre type que `BlobCreated`, donnée vide, JSON invalide ou `url` absente / non textuelle côté Function | événement ignoré avec un avertissement (pas de retry Event Grid inutile) |
 | Lock du message | 5 min (`lockDuration`), `MaxConcurrentCalls = 4`, `PrefetchCount = 8` par réplica |
 
 La DLQ se consulte sans rien consommer via `GET /dead-letters?max=N` (peek, max 100) :

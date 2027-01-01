@@ -1,5 +1,6 @@
 using Azure.Monitor.OpenTelemetry.Exporter;
 using DocuRag.Infrastructure.DependencyInjection;
+using DocuRag.Infrastructure.OpenAI;
 using DocuRag.Infrastructure.Options;
 using DocuRag.Worker;
 using OpenTelemetry.Metrics;
@@ -29,7 +30,8 @@ if (!string.IsNullOrEmpty(
             .AddSource("DocuRag.Worker")
             .AddHttpClientInstrumentation())
         .WithMetrics(metrics => metrics
-            .AddMeter("DocuRag.Worker"))
+            .AddMeter("DocuRag.Worker")
+            .AddMeter(OpenAITokenMetrics.MeterName))
         .UseAzureMonitorExporter();
 }
 

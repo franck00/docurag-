@@ -35,13 +35,21 @@ traces
 ## 4. Coût en tokens par jour (Azure OpenAI)
 
 ```kql
-// Suppose une métrique custom "openai.tokens" émise par le worker/l'API.
+// Compteur "docurag.openai.tokens" émis par l'API (chat) et le worker (embeddings),
+// à partir du champ "usage" des réponses Azure OpenAI (meter DocuRag.OpenAI).
 customMetrics
 | where timestamp > ago(30d)
-| where name == "openai.tokens"
-| summarize tokens = sum(value) by bin(timestamp, 1d)
-| order by timestamp asc
+| where name == "docurag.openai.tokens"
+| extend operation = tostring(customDimensions["operation"]),
+         tokenType = tostring(customDimensions["token.type"]),
+         model = tostring(customDimensions["model"])
+| summarize tokens = sum(valueSum) by day = bin(timestamp, 1d), model, operation, tokenType
+| order by day asc, model asc
 ```
+
+Pour passer en coût, multiplier par le tarif du modèle (prix par million de tokens d'entrée /
+de sortie de la grille Azure OpenAI de la région). Les noms exacts des `customDimensions`
+(`token.type` avec un point) restent à confirmer côté exporteur Azure Monitor.
 
 ## 5. Trace de bout en bout d'un document
 

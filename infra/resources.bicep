@@ -19,6 +19,15 @@ param semanticCacheEnabled bool = false
 @description('Crée l\'abonnement Event Grid BlobCreated → Function IngestBlob. Event Grid valide l\'existence de la fonction : à activer seulement après le premier `azd deploy`.')
 param ingestionSubscriptionEnabled bool = false
 
+@description('E-mail destinataire des alertes de budget. Vide = budget non créé.')
+param budgetContactEmail string = ''
+
+@description('Montant mensuel du budget (devise de facturation).')
+param budgetAmount int = 10
+
+@description('Début du budget : premier jour d\'un mois, format yyyy-MM-dd.')
+param budgetStartDate string
+
 // Jeton court et déterministe pour nommer les ressources de façon unique.
 var resourceToken = toLower(uniqueString(subscription().id, resourceGroup().id, environmentName))
 var prefix = 'dr'
@@ -89,11 +98,16 @@ resource deployContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
 }
 
 // --- Service Bus : namespace + queue doc-processing (avec DLQ) ---------------
+// SKU Basic (plan J2/J14 : « Basic tant que tu n'as pas besoin des topics ») : facturé à
+// l'opération, sans forfait horaire. Suffisant ici : une seule queue, DLQ, PeekLock,
+// maxDeliveryCount, peek de la DLQ, scaler KEDA et RBAC Entra ID sont tous disponibles en
+// Basic. Passer en Standard seulement pour topics/abonnements, sessions, transactions ou
+// détection des doublons (requiresDuplicateDetection) — aucune n'est utilisée par le code.
 resource serviceBus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   name: '${prefix}-sb-${resourceToken}'
   location: location
   tags: tags
-  sku: { name: 'Standard', tier: 'Standard' }
+  sku: { name: 'Basic', tier: 'Basic' }
   properties: {}
 }
 
@@ -657,6 +671,37 @@ resource eventSubscription 'Microsoft.EventGrid/systemTopics/eventSubscriptions@
     retryPolicy: {
       maxDeliveryAttempts: 10
       eventTimeToLiveInMinutes: 1440
+    }
+  }
+}
+
+// --- Budget du resource group (plan § Maîtrise des coûts) --------------------
+// Gratuit. Portée resource group : seules les dépenses de rg-{env} sont comptées.
+// Alerte à 80 % du réel et à 100 % du prévisionnel ; n'arrête rien, prévient seulement.
+resource budget 'Microsoft.Consumption/budgets@2023-05-01' = if (!empty(budgetContactEmail)) {
+  name: '${prefix}-budget-${resourceToken}'
+  properties: {
+    category: 'Cost'
+    amount: budgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      actual80: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: [ budgetContactEmail ]
+      }
+      forecast100: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Forecasted'
+        contactEmails: [ budgetContactEmail ]
+      }
     }
   }
 }
