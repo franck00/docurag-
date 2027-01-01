@@ -82,6 +82,7 @@ flowchart TB
 | Key Vault | standard | provisionné, non utilisé par le code (aucun secret applicatif) |
 | App Configuration | standard | `disableLocalAuth: true` ; provisionné, le flag du cache sémantique passe aujourd'hui par variable d'environnement |
 | Log Analytics + App Insights | PerGB2018 | cible des traces OpenTelemetry et des logs Container Apps |
+| Budget (Cost Management) | mensuel, gratuit | créé seulement si `budgetContactEmail` est renseigné ; montant `budgetAmount` (10 par défaut, devise de facturation) ; e-mail à 80 % du réel et à 100 % du prévisionnel ; portée limitée au resource group |
 
 ## RBAC
 
@@ -153,5 +154,6 @@ flowchart LR
 | Azure OpenAI | tokens consommés | 0 |
 | ACR Basic, Log Analytics | forfait / Go ingéré | faible |
 
-Règles : alerte de budget dès le provisionnement, `azd down` entre deux sessions, et la
+Règles : alerte de budget dès le provisionnement (`azd env set AZURE_BUDGET_CONTACT_EMAIL moi@exemple.com`,
+optionnellement `AZURE_BUDGET_AMOUNT`, avant `azd up` ou suivi d'un `azd provision`), `azd down` entre deux sessions, et la
 [stack Docker locale](local-docker.md) (0 €) pour développer.

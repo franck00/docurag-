@@ -16,6 +16,15 @@
     },
     "ingestionSubscriptionEnabled": {
       "value": "${INGESTION_SUBSCRIPTION_ENABLED=false}"
+    },
+    "budgetContactEmail": {
+      "value": "${AZURE_BUDGET_CONTACT_EMAIL}"
+    },
+    "budgetAmount": {
+      "value": "${AZURE_BUDGET_AMOUNT=10}"
+    },
+    "budgetStartDate": {
+      "value": "${AZURE_BUDGET_START_DATE}"
     }
   }
 }

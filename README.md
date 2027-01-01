@@ -127,6 +127,7 @@ locale passe par `az login` (DefaultAzureCredential).
 Prérequis : [Azure Developer CLI](https://aka.ms/azd), une souscription Azure, `az login`.
 
 ```bash
+azd env set AZURE_BUDGET_CONTACT_EMAIL moi@exemple.com   # alerte de budget (10/mois par défaut)
 azd up            # provisionne l'infra + build/push images + déploie
 # Une seule fois, après le premier déploiement du code (Event Grid exige que la
 # fonction IngestBlob existe) : abonnement BlobCreated → Function

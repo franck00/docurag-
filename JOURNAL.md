@@ -494,3 +494,30 @@ service n'émettait : elle ne pouvait rien renvoyer.
 `OpenAIEmbeddingCollection.Usage` et `InputTokenCount` / `OutputTokenCount` en OpenAI 2.1.0) /
 `dotnet test tests/DocuRag.Infrastructure.Tests`, puis la présence de la métrique dans
 `customMetrics` une fois déployé (nom des `customDimensions` côté exporteur Azure Monitor).
+
+## Amélioration quotidienne — 2027-01-01
+
+**Alerte de budget provisionnée par le Bicep (plan J2 / § Maîtrise des coûts).** Le plan
+demande « une alerte de budget dès le J2 » et `docs/infrastructure.md` annonçait déjà « alerte
+de budget dès le provisionnement », mais aucune ressource ne la créait : il fallait y penser à
+la main dans le portail, à chaque nouvel environnement.
+
+- `infra/resources.bicep` : `Microsoft.Consumption/budgets` à la portée du resource group
+  (seules les dépenses de `rg-{env}` comptent), mensuel, e-mail à 80 % du réel et à 100 % du
+  prévisionnel. Ressource gratuite, qui prévient sans rien couper.
+- Créé seulement si un e-mail est fourni (`budgetContactEmail`, vide par défaut) : un
+  `azd up` sans configuration se comporte comme avant.
+- `infra/main.bicep` + `main.parameters.json` : variables azd `AZURE_BUDGET_CONTACT_EMAIL`,
+  `AZURE_BUDGET_AMOUNT` (défaut 10, dans la devise de facturation) et `AZURE_BUDGET_START_DATE`
+  (facultatif ; vide = premier jour du mois du déploiement, calculé par `utcNow`).
+- Docs : ligne dans le tableau des ressources et règle des coûts (`docs/infrastructure.md`),
+  commande dans la section « Déployer sur Azure » du README.
+
+**Vérifié** : `bicep build infra/main.bicep` sans erreur ni avertissement ;
+`main.parameters.json` reste un JSON valide.
+**Non vérifié** (pas d'accès Azure) : création réelle du budget. Points à surveiller : certains
+types de souscription (crédits étudiants / sponsorisés) n'acceptent pas les budgets ; au
+re-provisionnement d'un mois suivant, la date de début recalculée change — si Azure refuse
+cette modification, fixer `azd env set AZURE_BUDGET_START_DATE 2027-01-01` (ou le mois de
+création). Conversion en entier de `AZURE_BUDGET_AMOUNT` par azd supposée comme pour les
+booléens existants.
